@@ -214,6 +214,8 @@ Response:
     "slack_fraction":   0.161
   },
   "slack_combined_fraction": 0.266,
+  "time_to_slack_release":         "00:00:00",
+  "time_to_slack_release_seconds": 0,
   "paused": false,
   "release_recommended": true,
   "gates": {
@@ -253,6 +255,46 @@ blocks a `null` there passes its gate rather than failing it.
 `min(session, weekly)` and deliberately excludes fable — existing consumers
 read it as the two-window pace signal, and the fable constraint is expressed
 through the `fable_headroom` gate instead.
+
+## Time to slack release
+
+`time_to_slack_release` (`HH:MM:SS`) and `time_to_slack_release_seconds`
+(whole seconds) answer "if nothing more is used, how long until the headroom
+gates open?" They are reported once, at the top level, not per window.
+
+Per window, picture the burn-down chart: from the current point, trace
+horizontally (remaining quota stays where it is) until the line meets the
+green curve. The wait is the time from now to that crossing. If the curve
+never gets that low before the window ends (a profile can end above zero),
+the wait runs to `window_end`, when the quota resets. The profile is scanned
+segment by segment for the earliest crossing, so a configured profile that
+rises as well as falls still gets the first one.
+
+The reported value is the longest wait across the three headroom gates
+(session, weekly, Fable). With no further usage, a gate on a falling curve
+stays open once it opens, so the longest wait is when all three are open
+together.
+
+- **`00:00:00` / `0`** when every headroom gate already passes, never null for
+  that case. An absent window (session or weekly deadlock-breaker, or an
+  unreported Fable row) passes its gate, so it adds zero.
+- **Past `window_end`** while the window has not yet rolled over: the wait
+  clamps to zero instead of going negative, even though the gate may still be
+  closed until the windows engine starts the next window.
+- **Null** when a present window has no usable reading (`percent_used` null
+  or outside [0, 100]). That gate is closed because there's no measurement,
+  not because of pace, so there's no crossing to compute.
+
+Caveats for queue consumers:
+
+- It is a **lower bound**. Any usage in the meantime lowers the remaining
+  quota and pushes the crossing later.
+- It covers the **headroom gates only**. The freshness and pause gates have no
+  predictable time, so `release_recommended` can stay false after the wait
+  has elapsed.
+- Seconds are **rounded up**, so the value never reaches zero before the
+  gates actually open.
+- Hours **do not wrap** at 24: a weekly wait can read `137:04:12`.
 
 ## Baseline freshness gate
 

@@ -23,10 +23,19 @@ type SlackResponse struct {
 	// SlackCombinedFraction stays min(session, weekly) and deliberately
 	// excludes fable: consumers read it as the two-window pace signal, and
 	// the fable constraint is expressed through the fable_headroom gate.
-	SlackCombinedFraction *float64        `json:"slack_combined_fraction"`
-	Paused                bool            `json:"paused"`
-	ReleaseRecommended    bool            `json:"release_recommended"`
-	Gates                 map[string]bool `json:"gates"`
+	SlackCombinedFraction *float64 `json:"slack_combined_fraction"`
+	// TimeToSlackRelease is how long until every headroom gate is open,
+	// assuming no further usage (see combinedTimeToRelease), as HH:MM:SS
+	// with unwrapped hours; TimeToSlackReleaseSeconds is the same value in
+	// whole seconds, rounded up. Both are "00:00:00"/0 when the headroom
+	// gates already pass, and nil when a present window has no usable
+	// reading. The freshness and pause gates have no predictable time and
+	// are not included.
+	TimeToSlackRelease        *string         `json:"time_to_slack_release"`
+	TimeToSlackReleaseSeconds *int64          `json:"time_to_slack_release_seconds"`
+	Paused                    bool            `json:"paused"`
+	ReleaseRecommended        bool            `json:"release_recommended"`
+	Gates                     map[string]bool `json:"gates"`
 }
 
 // WindowMetrics holds the computed metrics for a single window.
@@ -192,6 +201,13 @@ func (c *Calculator) GetSlack() (*SlackResponse, error) {
 	}
 
 	resp.SlackCombinedFraction = c.combineSlackFractions(resp.Session, resp.Weekly)
+
+	if d := c.combinedTimeToRelease(resp, now); d != nil {
+		secs := ceilSeconds(*d)
+		hms := formatHMS(secs)
+		resp.TimeToSlackReleaseSeconds = &secs
+		resp.TimeToSlackRelease = &hms
+	}
 
 	// Each headroom gate compares percent-remaining against its profile's
 	// threshold at the window's elapsed fraction. A nil session window is
