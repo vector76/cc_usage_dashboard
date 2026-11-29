@@ -661,7 +661,8 @@ func (s *Server) handleParseError(w http.ResponseWriter, r *http.Request) {
 // http.ErrServerClosed when Shutdown completes cleanly.
 func (s *Server) ListenAndServe(addr string) error {
 	slog.Info("starting HTTP server", "addr", addr)
-	hs := &http.Server{Addr: addr, Handler: s}
+	hs := s.newHTTPServer()
+	hs.Addr = addr
 	s.registerHTTPServer(hs)
 	return hs.ListenAndServe()
 }
@@ -670,9 +671,22 @@ func (s *Server) ListenAndServe(addr string) error {
 // need to discover the actual port (Listen with :0). The underlying
 // *http.Server is recorded so Shutdown(ctx) can drain it.
 func (s *Server) Serve(ln net.Listener) error {
-	hs := &http.Server{Handler: s}
+	hs := s.newHTTPServer()
 	s.registerHTTPServer(hs)
 	return hs.Serve(ln)
+}
+
+// newHTTPServer builds the http.Server both entry points use. The default
+// bind is every interface, and headers are read before the token gate runs,
+// so without these timeouts any peer could hold connections (and their
+// goroutines) open indefinitely without a token. There is no write timeout:
+// /consumption and /reimport can legitimately take a while.
+func (s *Server) newHTTPServer() *http.Server {
+	return &http.Server{
+		Handler:           s,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
 }
 
 func (s *Server) registerHTTPServer(hs *http.Server) {
