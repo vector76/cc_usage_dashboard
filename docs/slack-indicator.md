@@ -192,15 +192,17 @@ Response:
   "session": {
     "window_start":     "2026-04-25T14:02:11Z",
     "window_end":       "2026-04-25T19:02:11Z",
-    "percent_used":     32.5,
+    "percent_used":     1.5,
     "percent_expected": 45.7,
-    "slack_fraction":   0.132
+    "allowed_pace":     2.0,
+    "slack_fraction":   0.442
   },
   "weekly": {
     "window_start":     "2026-04-21T00:00:00Z",
     "window_end":       "2026-04-28T00:00:00Z",
     "percent_used":     30.6,
     "percent_expected": 57.1,
+    "allowed_pace":     47.1,
     "slack_fraction":   0.266
   },
   "fable_weekly": {
@@ -208,9 +210,10 @@ Response:
     "window_end":       "2026-04-28T00:00:00Z",
     "percent_used":     41.0,
     "percent_expected": 57.1,
+    "allowed_pace":     47.1,
     "slack_fraction":   0.161
   },
-  "slack_combined_fraction": 0.132,
+  "slack_combined_fraction": 0.266,
   "paused": false,
   "release_recommended": true,
   "gates": {
@@ -227,6 +230,20 @@ Response:
 the raw fractions and apply its own logic. `percent_used` and `slack_fraction`
 are null whenever no in-window snapshot has arrived; in that state the
 corresponding headroom gate fails.
+
+`allowed_pace` is the dashboard's green curve at the current instant,
+converted to the same percent-used units as `percent_used` and
+`percent_expected`: `100 − profile(elapsed_pct)`, where `elapsed_pct` is
+`percent_expected`. It is the most quota that may be used right now for the
+window's headroom gate to pass — for a reading in [0, 100], the gate is
+exactly `percent_used <= allowed_pace` — so `allowed_pace − percent_used` is
+how much can still be spent before slack is withdrawn (negative: already
+over). Where
+`percent_expected` is the uniform pace line, `allowed_pace` is the profile
+that actually decides release. It depends only on time and the profile, so it
+is reported even when `percent_used` is null; `fable_weekly` uses the weekly
+profile and therefore reports the same value as `weekly`. (Example values
+above use the default profiles.)
 
 `fable_weekly` borrows the weekly window's bounds and pace, differing only in
 `percent_used`; it is `null` whenever the sub-row is not currently being

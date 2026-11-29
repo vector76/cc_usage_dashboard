@@ -40,11 +40,20 @@ type SlackResponse struct {
 // has arrived yet — we don't synthesize an "assumed 0% used" value.
 // Consumers (the headroom gates, dashboards) should treat nil as
 // "couldn't measure" and fail safe rather than infer.
+//
+// AllowedPace is the slack-activation profile (the dashboard's green curve)
+// at the current elapsed fraction, expressed in the same percent-used units
+// as PercentUsed and PercentExpected: 100 − profile.ThresholdAt(elapsed).
+// For a PercentUsed in [0, 100], the window's headroom gate passes iff
+// PercentUsed <= AllowedPace (out-of-range readings always fail). It
+// depends only on time and the profile, so it is reported even when
+// PercentUsed is nil.
 type WindowMetrics struct {
 	WindowStart     time.Time `json:"window_start"`
 	WindowEnd       time.Time `json:"window_end"`
 	PercentUsed     *float64  `json:"percent_used"`
 	PercentExpected float64   `json:"percent_expected"`
+	AllowedPace     float64   `json:"allowed_pace"`
 	SlackFraction   *float64  `json:"slack_fraction"`
 }
 
@@ -150,7 +159,7 @@ func (c *Calculator) GetSlack() (*SlackResponse, error) {
 	}
 
 	if sessionWindow != nil {
-		metrics, err := c.computeMetrics(sessionWindow, now)
+		metrics, err := c.computeMetrics(sessionWindow, c.config.SessionProfile, now)
 		if err != nil {
 			return nil, fmt.Errorf("failed to compute session metrics: %w", err)
 		}
@@ -158,7 +167,7 @@ func (c *Calculator) GetSlack() (*SlackResponse, error) {
 	}
 
 	if weeklyWindow != nil {
-		metrics, err := c.computeMetrics(weeklyWindow, now)
+		metrics, err := c.computeMetrics(weeklyWindow, c.config.WeeklyProfile, now)
 		if err != nil {
 			return nil, fmt.Errorf("failed to compute weekly metrics: %w", err)
 		}
@@ -174,7 +183,7 @@ func (c *Calculator) GetSlack() (*SlackResponse, error) {
 		if fableUsed != nil {
 			fableWindow := *weeklyWindow
 			fableWindow.baselineTotal = fableUsed
-			fableMetrics, err := c.computeMetrics(&fableWindow, now)
+			fableMetrics, err := c.computeMetrics(&fableWindow, c.config.WeeklyProfile, now)
 			if err != nil {
 				return nil, fmt.Errorf("failed to compute fable metrics: %w", err)
 			}
@@ -339,7 +348,7 @@ func (c *Calculator) getFableWeeklyUsed(w *activeWindow) (*float64, error) {
 //
 // percent_used and slack_fraction are nil when no in-window snapshot has
 // been recorded yet — we fail safe rather than assume 0% used.
-func (c *Calculator) computeMetrics(w *activeWindow, now time.Time) (*WindowMetrics, error) {
+func (c *Calculator) computeMetrics(w *activeWindow, profile Profile, now time.Time) (*WindowMetrics, error) {
 	m := &WindowMetrics{
 		WindowStart: w.startedAt,
 		WindowEnd:   w.endsAt,
@@ -348,6 +357,9 @@ func (c *Calculator) computeMetrics(w *activeWindow, now time.Time) (*WindowMetr
 		v := *w.baselineTotal
 		m.PercentUsed = &v
 	}
+	// Evaluated on every return path, from the same PercentExpected the gate
+	// reads (see profilePasses), so the two can never disagree.
+	defer func() { m.AllowedPace = 100 - profile.ThresholdAt(m.PercentExpected) }()
 
 	// Window has not started yet.
 	if now.Before(w.startedAt) {
