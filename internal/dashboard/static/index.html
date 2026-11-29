@@ -335,12 +335,19 @@ function rollingTicks(kind, domainStart, domainEnd) {
         label: day.toLocaleDateString([], { weekday: "short" }) + " " + day.getDate() });
     }
   } else {
-    d.setMinutes(0, 0, 0);
-    d.setHours(d.getHours() - (d.getHours() % 2));
-    while (d.getTime() <= domainStart) d.setHours(d.getHours() + 2);
-    for (; d.getTime() < domainEnd; d.setHours(d.getHours() + 2)) {
-      out.push({ ms: d.getTime(),
-        label: d.toLocaleTimeString([], { hour: "numeric" }) });
+    // Each tick is built from its date and hour rather than stepped from
+    // the previous one: stepping 2h from midnight on a spring-forward night
+    // lands on 03:00 (02:00 does not exist) and every later tick goes odd.
+    // An hour the gap skips is left out.
+    d.setHours(0, 0, 0, 0);
+    for (; d.getTime() < domainEnd; d.setDate(d.getDate() + 1)) {
+      for (let h = 0; h < 24; h += 2) {
+        const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h);
+        if (t.getHours() !== h) continue;
+        const ms = t.getTime();
+        if (ms <= domainStart || ms >= domainEnd) continue;
+        out.push({ ms, label: t.toLocaleTimeString([], { hour: "numeric" }) });
+      }
     }
   }
   return out;

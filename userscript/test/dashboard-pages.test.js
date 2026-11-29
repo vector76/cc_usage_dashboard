@@ -232,7 +232,7 @@ function loadPage(page, route, storage = {}) {
         vm.runInContext(fs.readFileSync(path.join(STATIC_DIR, m[1]), 'utf8'), ctx, { filename: m[1] });
     }
     vm.runInContext(inline[1], ctx, { filename: page });
-    return { document, timers, calls, requests, byId: (id) => document.getElementById(id) };
+    return { document, timers, calls, requests, ctx, byId: (id) => document.getElementById(id) };
 }
 
 // --- fixtures ---------------------------------------------------------------
@@ -747,4 +747,54 @@ test('picking a project for a folder PUTs the assignment and reloads', async () 
     const after = page.calls.slice(page.calls.indexOf('/api/project-folders') + 1);
     assert.ok(after.includes('/api/folders'), 'folders not reloaded after assigning');
     assert.ok(after.some((u) => u.startsWith('/api/usage/by-project?')), 'report not reloaded after assigning');
+});
+
+// withTZ runs fn with the process time zone set to tz. Node re-reads TZ on
+// assignment, and vm contexts share the process's Date, so page functions see
+// it too.
+function withTZ(tz, fn) {
+    const prev = process.env.TZ;
+    process.env.TZ = tz;
+    try {
+        return fn();
+    } finally {
+        if (prev === undefined) delete process.env.TZ;
+        else process.env.TZ = prev;
+    }
+}
+
+const pending = () => new Promise(() => {});
+
+test('enterprise session ticks stay on even local hours across spring-forward', () => {
+    withTZ('America/New_York', () => {
+        const page = loadPage('index.html', pending);
+        // Sat 20:00 EST + 15h = Sun 12:00 EDT; 02:00 does not exist that night.
+        const start = new Date(2026, 2, 7, 20, 0).getTime();
+        const hours = Array.from(page.ctx.rollingTicks('session', start, start + 15 * 3600e3))
+            .map((t) => new Date(t.ms).getHours());
+        assert.deepStrictEqual(hours, [22, 0, 4, 6, 8, 10]);
+    });
+});
+
+test('enterprise session ticks stay on even local hours across fall-back', () => {
+    withTZ('America/New_York', () => {
+        const page = loadPage('index.html', pending);
+        // Sat 20:00 EDT + 15h = Sun 10:00 EST; 01:00 happens twice that night.
+        const start = new Date(2026, 9, 31, 20, 0).getTime();
+        const hours = Array.from(page.ctx.rollingTicks('session', start, start + 15 * 3600e3))
+            .map((t) => new Date(t.ms).getHours());
+        assert.deepStrictEqual(hours, [22, 0, 2, 4, 6, 8]);
+    });
+});
+
+test('projects chart axis labels are exact at every gridline', () => {
+    const page = loadPage('projects.html', pending);
+    const cases = [
+        [0, '$0'], [0.25, '$0.25'], [0.5, '$0.50'], [1, '$1'], [2.5, '$2.50'],
+        [7.5, '$7.50'], [12.5, '$12.50'], [50, '$50'], [1000, '$1k'],
+        [1250, '$1.25k'], [2500, '$2.5k'], [12500, '$12.5k'], [50000, '$50k'],
+    ];
+    for (const [v, want] of cases) {
+        assert.strictEqual(page.ctx.fmtUSDShort(v), want, `fmtUSDShort(${v})`);
+    }
 });

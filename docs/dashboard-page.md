@@ -152,7 +152,11 @@ In this mode `/api/dashboard/state` sets `enterprise: true` and returns
 - The bar grid is fixed and phased to the **local** wall clock (UTC offset mod
   bucket width). `ends_at` is the first boundary after now, so the filling bar
   is the rightmost one; the window only advances in whole buckets, so bars that
-  have scrolled into the past never change width or contents.
+  have scrolled into the past never change width or contents. The exception is
+  a DST change: the whole grid is phased to the offset in effect *now*, so on
+  the weekly chart every older 6-hour bar shifts by an hour at the change, and
+  for the following week bars from before it sit an hour off the local
+  00/06/12/18 marks (the 15-minute session grid is unaffected).
 - Only cost bars are drawn (the whole chart height goes to them): no %-used
   curve, pace line or slack zone. The slack-release flag, allowance snapshot
   line, session/weekly percentages and full-allowance estimates are hidden;

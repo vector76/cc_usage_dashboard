@@ -148,9 +148,12 @@ function fmtUSD(v) {
   return "$" + v.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
+// fmtUSDShort labels a chart gridline. Gridlines sit at quarters of a 1/2/5
+// step, so values like 0.25, 2.5 and 1250 must print exactly: whole dollars
+// bare, cents to two places, thousands with up to two decimals.
 function fmtUSDShort(v) {
-  if (v >= 1000) return "$" + (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "k";
-  return "$" + Math.round(v);
+  if (v >= 1000) return "$" + Math.round(v / 10) / 100 + "k";
+  return Number.isInteger(v) ? "$" + v : "$" + v.toFixed(2);
 }
 
 function fmtDate(d, opts) { return d.toLocaleDateString(undefined, opts); }
