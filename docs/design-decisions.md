@@ -211,12 +211,13 @@ for token-bearing callers, it would only refuse a VM that names the host by
 its machine name. A loopback request is checked even when it carries a
 token, so the rebinding defence never depends on a header.
 
-**Why a rotation must not drop data.** The uplink skips events the receiver
-answers with a 4xx, because a 4xx usually means "this event will never be
-accepted" (a skewed `occurred_at`). A `401` or `403` means the opposite —
-"this sender is not allowed in" — and would reject every later event the
-same way, so treating it as permanent would silently drain the whole
-backlog after a rotation. Both hold the cursor instead.
+**Why a rotation must not drop data.** The uplink skips an event only when
+the receiver answers `400` or `413`, which mean "this event will never be
+accepted" (a skewed `occurred_at`, an oversized body). A `401` or `403`
+means the opposite — "this sender is not allowed in" — and would reject
+every later event the same way, so treating it as permanent would silently
+drain the whole backlog after a rotation. Both hold the cursor instead, as
+does any other 4xx (a `404` from the wrong service on the URL, say).
 
 **Why not TLS, HMAC request signing, or per-client tokens.** The threat is
 accidental or casual writes from a local network, and a 256-bit bearer

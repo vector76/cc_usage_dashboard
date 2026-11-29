@@ -168,3 +168,28 @@ func TestForwardableEventsAfterCarriesPayloadFields(t *testing.T) {
 		t.Errorf("expected occurred_at %v, got %v", occurred, e.OccurredAt)
 	}
 }
+
+// Zero-token "<synthetic>" placeholder turns are stored with both dedup keys,
+// but the receiver's /log answers 400 for input == output == 0, so forwarding
+// them only logs a warning per event on every sender.
+func TestForwardableEventsAfterSkipsZeroTokenEvents(t *testing.T) {
+	s := newTestStore(t)
+	if _, err := s.InsertUsageEvent(time.Now(), "tailer", "s1", "m-syn", "/p", "<synthetic>",
+		0, 0, 0, 0, nil, "computed", "{}"); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	// Only output tokens: still a real event the receiver accepts.
+	outputOnly, err := s.InsertUsageEvent(time.Now(), "tailer", "s1", "m-out", "/p", "claude-opus-5-5",
+		0, 7, 0, 0, nil, "computed", "{}")
+	if err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	got, err := s.ForwardableEventsAfter(0, 10)
+	if err != nil {
+		t.Fatalf("ForwardableEventsAfter: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != outputOnly {
+		t.Fatalf("expected only the output-only event (id %d), got %+v", outputOnly, got)
+	}
+}

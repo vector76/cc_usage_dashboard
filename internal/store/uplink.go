@@ -63,6 +63,9 @@ func (s *Store) SetUplinkCursor(url string, lastEventID int64) error {
 // ForwardableEventsAfter returns up to limit events with an id greater than
 // afterID, oldest first.
 //
+// Zero-token events ("<synthetic>" placeholder turns) are skipped too: the
+// receiver's /log rejects input == output == 0 with 400.
+//
 // Events missing either dedup key are skipped. The receiver's uniqueness
 // constraint is UNIQUE(session_id, message_id) and SQLite does not apply it
 // to NULLs, so an event without both keys could be delivered twice by a
@@ -84,6 +87,7 @@ func (s *Store) ForwardableEventsAfter(afterID int64, limit int) ([]ForwardableE
 		WHERE id > ?
 		  AND session_id IS NOT NULL AND session_id != ''
 		  AND message_id IS NOT NULL AND message_id != ''
+		  AND (input_tokens != 0 OR output_tokens != 0)
 		ORDER BY id
 		LIMIT ?
 	`, afterID, limit)

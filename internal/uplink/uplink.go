@@ -276,8 +276,17 @@ func (f *Forwarder) post(e store.ForwardableEvent) error {
 		// event.
 		return fmt.Errorf("peer refused the request (403); check that uplink.url names an address the receiver binds")
 
-	case resp.StatusCode >= 400 && resp.StatusCode < 500:
+	case resp.StatusCode == http.StatusBadRequest,
+		resp.StatusCode == http.StatusRequestEntityTooLarge:
+		// The receiver's verdict on this event (invalid, or too large):
+		// it will never be accepted, so step past it.
 		return fmt.Errorf("%w: peer answered %d", errPermanent, resp.StatusCode)
+
+	case resp.StatusCode >= 400 && resp.StatusCode < 500:
+		// Any other 4xx (a 404 from the wrong service on the URL, a 415)
+		// says nothing about the event and would recur for every one;
+		// skipping would discard the backlog. Hold the cursor.
+		return fmt.Errorf("peer answered %d; check that uplink.url names a trayapp", resp.StatusCode)
 
 	default:
 		return fmt.Errorf("peer answered %d", resp.StatusCode)

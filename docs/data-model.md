@@ -88,12 +88,15 @@ receiver holds none of it, and any re-delivery to the old one collapses
 against `UNIQUE(session_id, message_id)`.
 
 "Settled" is deliberately broader than "delivered". The cursor advances
-over an event the peer *permanently rejected* (a 4xx, e.g. the
-`occurred_at` filter answering 400 for a skewed clock) as well as over
-one it accepted, because a rejection that retrying cannot fix would
-otherwise wedge every later event behind it forever. Transient failures
-(5xx, 429, connection refused, and a 3xx, since the forwarder does not
-follow redirects) do not advance it.
+over an event the peer *permanently rejected* (a 400, e.g. the
+`occurred_at` filter for a skewed clock, or a 413 for an oversized body)
+as well as over one it accepted, because a rejection that retrying cannot
+fix would otherwise wedge every later event behind it forever. Every other
+answer holds the cursor: transient failures (5xx, 429, connection refused,
+and a 3xx, since the forwarder does not follow redirects), and any other
+4xx (401/403, a 404 from the wrong service on the URL, a 415), which are
+about the sender or the URL rather than the event and would recur for every
+one.
 
 The cursor is an optimisation, not a correctness mechanism. Losing it
 re-sends history; the receiver's uniqueness constraint absorbs the

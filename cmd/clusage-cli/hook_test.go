@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -338,5 +339,83 @@ func TestHookPostOmitsAuthorizationWithoutToken(t *testing.T) {
 	postEventPayloadTo(&http.Client{}, srv.URL, map[string]interface{}{"input_tokens": 1, "output_tokens": 1})
 	if sent {
 		t.Error("no token configured, so no Authorization header should be sent")
+	}
+}
+
+// The hook re-posts the whole transcript on every Stop, so each response body
+// must be drained for the transport to reuse one connection rather than
+// opening one per line.
+func TestHookPostsReuseOneConnection(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		newConns int
+	)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `{"id":1,"duplicate":false}`)
+	}))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			mu.Lock()
+			newConns++
+			mu.Unlock()
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+
+	client := &http.Client{}
+	for i := 0; i < 5; i++ {
+		if err := postEventPayloadTo(client, srv.URL, map[string]interface{}{"input_tokens": 1, "output_tokens": 1}); err != nil {
+			t.Fatalf("post %d: %v", i, err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if newConns != 1 {
+		t.Errorf("5 sequential posts opened %d connections, want 1", newConns)
+	}
+}
+
+// Claude Code writes "<synthetic>" turns with zero input and output tokens.
+// /log rejects those with 400, so posting them only produces a spurious
+// "not every event reached the host" on every Stop.
+func TestHookSkipsZeroTokenTurns(t *testing.T) {
+	var (
+		mu    sync.Mutex
+		posts int
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		posts++
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	dir := filepath.Join(t.TempDir(), "projects", "-p")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	path := filepath.Join(dir, "s.jsonl")
+	lines := `{"type":"assistant","sessionId":"s","timestamp":"2026-09-22T10:00:00Z","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":3,"output_tokens":1}}}
+{"type":"assistant","sessionId":"s","timestamp":"2026-09-22T10:00:01Z","message":{"id":"m2","model":"<synthetic>","usage":{"input_tokens":0,"output_tokens":0}}}
+`
+	if err := os.WriteFile(path, []byte(lines), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	payload, _ := json.Marshal(map[string]string{"transcript_path": path})
+
+	got := captureStderr(t, func() {
+		processHookInput(bytes.NewReader(payload), srv.URL)
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if posts != 1 {
+		t.Errorf("expected only the non-zero turn to be posted, host saw %d posts", posts)
+	}
+	if got != "" {
+		t.Errorf("expected no stderr output, got %q", got)
 	}
 }

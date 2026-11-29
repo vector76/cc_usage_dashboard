@@ -88,6 +88,12 @@ func processHookInput(stdin io.Reader, hostURL string) error {
 		if !ok {
 			continue
 		}
+		// "<synthetic>" placeholder turns carry no tokens; /log rejects a
+		// zero/zero event with 400, which would only report a spurious
+		// failure on every Stop.
+		if input == 0 && output == 0 {
+			continue
+		}
 
 		// Build event payload
 		eventPayload := map[string]interface{}{
@@ -182,6 +188,10 @@ func postEventPayloadTo(client *http.Client, hostURL string, eventPayload map[st
 		return err
 	}
 	defer resp.Body.Close()
+	// Drain so the transport can reuse the connection: every Stop re-posts
+	// the whole transcript, and an unread body costs a new connection per
+	// line.
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("host answered %s", statusText(resp.StatusCode))

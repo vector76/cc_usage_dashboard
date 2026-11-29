@@ -392,3 +392,47 @@ func TestForwardOnceUnauthorizedNamesTheSetting(t *testing.T) {
 		t.Errorf("expected the error to name uplink.token, got %v", err)
 	}
 }
+
+// Only an answer about the event itself (400 invalid, 413 too large) may
+// skip it. Any other 4xx — a 404 from the wrong service on the URL, a 415 —
+// says nothing about the event and would recur for every one, so skipping
+// would discard the backlog. Hold the cursor instead.
+func TestForwardOnceHoldsCursorOnNonEventClientErrors(t *testing.T) {
+	for _, code := range []int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusUnsupportedMediaType} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			s := newTestStore(t)
+			insertEvent(t, s, "m1")
+			insertEvent(t, s, "m2")
+			rec := newReceiver(t, func(n int) int { return code })
+
+			f := New(rec.srv.URL, s)
+			if _, err := f.forwardOnce(); err == nil {
+				t.Fatalf("expected %d to surface as a retryable error", code)
+			}
+			if cursor, _ := s.GetUplinkCursor(rec.srv.URL); cursor != 0 {
+				t.Errorf("cursor must not advance on %d, got %d", code, cursor)
+			}
+		})
+	}
+}
+
+// An oversized event is as permanent as an invalid one.
+func TestForwardOnceSkipsTooLargeEvent(t *testing.T) {
+	s := newTestStore(t)
+	insertEvent(t, s, "m1")
+	id2 := insertEvent(t, s, "m2")
+	rec := newReceiver(t, func(n int) int {
+		if n == 1 {
+			return http.StatusRequestEntityTooLarge
+		}
+		return http.StatusOK
+	})
+
+	f := New(rec.srv.URL, s)
+	if _, err := f.forwardOnce(); err != nil {
+		t.Fatalf("a too-large event must not fail the batch: %v", err)
+	}
+	if cursor, _ := s.GetUplinkCursor(rec.srv.URL); cursor != id2 {
+		t.Errorf("cursor should have stepped past the rejection to %d, got %d", id2, cursor)
+	}
+}
