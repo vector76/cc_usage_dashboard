@@ -21,7 +21,8 @@ and Claude Code records dollar-equivalent cost when available.
 
 The tailer:
 
-- Uses `fsnotify` (or polling fallback on filesystems where fsnotify is flaky) to detect
+- Uses `fsnotify`, with a watch on every directory under the root (watches are not
+  recursive), or polling fallback on filesystems where fsnotify is flaky, to detect
   appends.
 - Reads new bytes from the last persisted offset for each file. The backup poll walks
   every transcript under the projects directory, so it compares each file's size with

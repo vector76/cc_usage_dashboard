@@ -24,6 +24,10 @@ func TestIsTranscriptFile(t *testing.T) {
 		{"Transcript without extension", "/path/to/transcript", false},
 		{"Messages without extension", "/path/to/messages", false},
 		{"Directory", "/path/to/directory/", false},
+		// Cowork's per-session SDK audit log repeats every assistant turn
+		// without sessionId or timestamp; ingesting it double-counts spend.
+		{"Cowork audit log", "/sessions/ws/id/local_x/audit.jsonl", false},
+		{"Transcript merely containing audit", "/path/to/audit-notes.jsonl", true},
 	}
 
 	for _, test := range tests {

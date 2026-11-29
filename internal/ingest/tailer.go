@@ -40,6 +40,17 @@ type Tailer struct {
 	// openFile opens a transcript for reading; tests replace it to count
 	// which files a poll opens.
 	openFile func(name string) (*os.File, error)
+
+	// procMu serialises file processing. The run loop and Reimport (called
+	// from an HTTP handler) both walk the root; unserialised, one could
+	// write back an offset the other had just cleared, or both could parse
+	// the same file from 0 and record its parse errors twice.
+	procMu sync.Mutex
+	// watcher and watched are owned by the run loop and pollOnceLocked
+	// (both under procMu). fsnotify watches are not recursive, so every
+	// directory under the root gets its own watch; watched remembers which.
+	watcher *fsnotify.Watcher
+	watched map[string]bool
 }
 
 // NewTailer creates a new tailer for the given projects directory.
@@ -129,8 +140,14 @@ func (t *Tailer) run() {
 
 	slog.Info("tailer started", "path", t.projectsDir)
 
-	// Poll initially to catch up
-	t.pollOnce()
+	// The initial poll also adds a watch for every subdirectory: transcripts
+	// sit at <root>/<encoded-project>/<session>.jsonl (deeper for Cowork),
+	// and a watch on the root alone never sees writes to them.
+	t.procMu.Lock()
+	t.watcher = watcher
+	t.watched = map[string]bool{t.projectsDir: true}
+	t.pollOnceLocked()
+	t.procMu.Unlock()
 
 	// Watch loop
 	ticker := time.NewTicker(30 * time.Second) // Periodic poll as backup
@@ -144,10 +161,33 @@ func (t *Tailer) run() {
 			if !ok {
 				return
 			}
-			if event.Op&fsnotify.Write == fsnotify.Write {
+			t.procMu.Lock()
+			switch {
+			case event.Op&fsnotify.Create != 0:
+				// A new project directory: watch it (and anything already
+				// inside it) now rather than at the next backup poll.
+				if info, err := os.Lstat(event.Name); err == nil && info.IsDir() {
+					t.watchTreeLocked(event.Name)
+				}
+			case event.Op&(fsnotify.Remove|fsnotify.Rename) != 0:
+				// The OS drops the watch with the directory; forget it so a
+				// directory recreated under the same name is watched again.
+				delete(t.watched, event.Name)
+			}
+			if event.Op&(fsnotify.Write|fsnotify.Create) != 0 {
 				t.handleFileChange(event.Name)
 				t.refreshCaughtUp()
 			}
+			t.procMu.Unlock()
+		case err, ok := <-watcher.Errors:
+			// fsnotify blocks its reader on an unread error, which would
+			// silently stop all later events; drain and carry on. An
+			// overflow (too many changes at once) is covered by the next
+			// backup poll.
+			if !ok {
+				return
+			}
+			slog.Debug("tailer: watcher error; the backup poll covers any missed change", "err", err)
 		case <-ticker.C:
 			t.pollOnce()
 		}
@@ -171,13 +211,27 @@ func (t *Tailer) pollLoop() {
 
 // pollOnce scans the projects directory for transcript files and processes them.
 func (t *Tailer) pollOnce() {
+	t.procMu.Lock()
+	defer t.procMu.Unlock()
+	t.pollOnceLocked()
+}
+
+// pollOnceLocked is pollOnce for callers already holding procMu. When the
+// run loop has a watcher, the walk also adds a watch for any directory not
+// yet watched (one missed by a Create event, or the whole tree at startup).
+func (t *Tailer) pollOnceLocked() {
 	filepath.Walk(t.projectsDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return nil // Continue walking
 		}
 
+		if info.IsDir() {
+			t.addWatchLocked(path)
+			return nil
+		}
+
 		// Only look for transcript JSONL files
-		if info.IsDir() || !isTranscriptFile(path) {
+		if !isTranscriptFile(path) {
 			return nil
 		}
 
@@ -197,6 +251,36 @@ func (t *Tailer) pollOnce() {
 		return nil
 	})
 	t.refreshCaughtUp()
+}
+
+// watchTreeLocked watches dir and every directory below it, then processes
+// any transcripts already inside: files written before the watch existed
+// produce no event of their own. Caller holds procMu.
+func (t *Tailer) watchTreeLocked(dir string) {
+	filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info.IsDir() {
+			t.addWatchLocked(path)
+		} else if info.Mode()&os.ModeSymlink == 0 && isTranscriptFile(path) {
+			t.handleFileChange(path)
+		}
+		return nil
+	})
+}
+
+// addWatchLocked adds a watch for dir unless it already has one. A no-op
+// without a watcher (the polling fallback). Caller holds procMu.
+func (t *Tailer) addWatchLocked(dir string) {
+	if t.watcher == nil || t.watched[dir] {
+		return
+	}
+	if err := t.watcher.Add(dir); err != nil {
+		slog.Debug("tailer: failed to watch directory; the backup poll still covers it", "path", dir, "err", err)
+		return
+	}
+	t.watched[dir] = true
 }
 
 // CaughtUp reports whether the most recent poll cycle finished with no
@@ -227,6 +311,11 @@ func (t *Tailer) CaughtUp() bool {
 // multi-tailer setup clears the shared table; every tailer's next poll
 // still only re-walks its own root.
 func (t *Tailer) Reimport() {
+	// Held across the wipe and the re-walk so the run loop cannot commit an
+	// offset read before the wipe, which would make the re-walk skip that
+	// file's already-read prefix.
+	t.procMu.Lock()
+	defer t.procMu.Unlock()
 	if _, err := t.store.DeleteAllTailerOffsets(); err != nil {
 		slog.Error("reimport: failed to clear persisted offsets", "err", err)
 		return
@@ -235,7 +324,7 @@ func (t *Tailer) Reimport() {
 	t.offsets = make(map[string]int64)
 	t.offsetMu.Unlock()
 	slog.Info("reimport: offsets cleared, re-walking from scratch", "path", t.projectsDir)
-	t.pollOnce()
+	t.pollOnceLocked()
 	slog.Info("reimport: initial re-walk complete", "path", t.projectsDir)
 }
 
@@ -461,6 +550,13 @@ func (t *Tailer) processFile(filePath string) {
 func isTranscriptFile(path string) bool {
 	// Claude Code stores transcripts as JSONL files with the session ID as the filename
 	// Layout: ~/.claude/projects/<encoded-project-path>/<session-id>.jsonl
-	// We accept any .jsonl file since the tailer only watches the configured projects dir
+	// We accept any .jsonl file since the tailer only watches the configured
+	// roots — except Cowork's per-session audit.jsonl (beside the session's
+	// nested .claude home). It repeats every assistant turn in SDK stream
+	// form, with no sessionId or timestamp, so it would be stored a second
+	// time under an empty session id and dated at ingest.
+	if filepath.Base(path) == "audit.jsonl" {
+		return false
+	}
 	return filepath.Ext(path) == ".jsonl"
 }
