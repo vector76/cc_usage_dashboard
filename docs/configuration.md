@@ -68,9 +68,6 @@ claude:
 pricing:
   table_path: ""
 
-tailer:
-  poll_interval_ms: 1000
-
 slack:
   baseline_max_age_seconds: 480     # baseline freshness gate (8 min)
   # Slack-activation profiles: [time_pct, remaining_pct] points, see

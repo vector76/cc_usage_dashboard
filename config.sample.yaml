@@ -145,9 +145,6 @@ slack:
 # pricing:
 #   table_path: ""
 
-# tailer:
-#   poll_interval_ms: 1000
-
 # logging:
 #   level: info        # debug | info | warn | error
 #   # Empty resolves automatically: stderr when a console is attached, else a

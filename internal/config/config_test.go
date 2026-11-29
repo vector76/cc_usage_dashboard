@@ -48,9 +48,6 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Slack.BaselineMaxAgeSeconds != 480 {
 		t.Errorf("expected baseline_max_age_seconds 480, got %d", cfg.Slack.BaselineMaxAgeSeconds)
 	}
-	if cfg.Tailer.PollIntervalMs != 1000 {
-		t.Errorf("expected poll_interval_ms 1000, got %d", cfg.Tailer.PollIntervalMs)
-	}
 	if cfg.Retention.ParseErrorsDays != 30 {
 		t.Errorf("expected parse_errors retention 30 days, got %d", cfg.Retention.ParseErrorsDays)
 	}
@@ -105,9 +102,6 @@ slack:
 	}
 	if len(cfg.HTTP.Bind) != 2 || cfg.HTTP.Bind[1] != "172.17.0.1" {
 		t.Errorf("expected bind [127.0.0.1, 172.17.0.1], got %v", cfg.HTTP.Bind)
-	}
-	if cfg.Tailer.PollIntervalMs != 500 {
-		t.Errorf("expected poll_interval_ms 500, got %d", cfg.Tailer.PollIntervalMs)
 	}
 	if cfg.Logging.Level != "debug" {
 		t.Errorf("expected logging level 'debug', got %q", cfg.Logging.Level)

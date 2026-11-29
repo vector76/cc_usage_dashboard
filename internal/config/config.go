@@ -41,10 +41,6 @@ type Config struct {
 		TablePath string `yaml:"table_path"`
 	} `yaml:"pricing"`
 
-	Tailer struct {
-		PollIntervalMs int `yaml:"poll_interval_ms"`
-	} `yaml:"tailer"`
-
 	Logging struct {
 		Level string `yaml:"level"`
 		File  string `yaml:"file"`
@@ -168,7 +164,6 @@ func Load(path string) (*Config, error) {
 	// dir override, else the embedded built-in table). A non-empty value is
 	// an explicit override. See ingest.ResolvePriceTable.
 	cfg.Pricing.TablePath = ""
-	cfg.Tailer.PollIntervalMs = 1000
 	cfg.Logging.Level = "info"
 	cfg.Logging.File = ""
 	cfg.Slack.BaselineMaxAgeSeconds = 480
