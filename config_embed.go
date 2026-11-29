@@ -3,7 +3,8 @@ package ccusage
 import _ "embed"
 
 // DefaultConfigYAML is the sample configuration the trayapp materializes as
-// config.yaml next to the executable on first run, when no config file is
+// config.yaml in the per-user config dir (config.UserConfigDir, e.g.
+// %APPDATA%\usage_dashboard) on first run, when no config file is
 // found anywhere in the search chain (see config.ResolveConfigPath). Users
 // adjust settings — most notably the slack-activation profiles — by editing
 // that copy; constructing a config from nothing would require reading the

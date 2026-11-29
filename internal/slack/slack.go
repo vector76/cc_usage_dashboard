@@ -45,8 +45,10 @@ type SlackResponse struct {
 // the fraction of the *full* quota currently held in surplus relative to
 // uniform pace. Positive = under pace; negative = over pace.
 //
-// PercentUsed and SlackFraction are nil whenever no in-window snapshot
-// has arrived yet — we don't synthesize an "assumed 0% used" value.
+// PercentUsed and SlackFraction are nil when the window has no baseline:
+// the windows engine seeds a new window from the latest snapshot at or
+// before its start, so this means no snapshot has been recorded at all —
+// we don't synthesize an "assumed 0% used" value.
 // Consumers (the headroom gates, dashboards) should treat nil as
 // "couldn't measure" and fail safe rather than infer.
 //

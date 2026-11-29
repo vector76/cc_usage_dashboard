@@ -21,6 +21,11 @@ jobs:
       - name: Run go vet
         run: go vet ./...
 
+      # The tray UI and console handling are Windows-only files that the
+      # Linux build never compiles; vet them for Windows too.
+      - name: Run go vet for Windows
+        run: GOOS=windows go vet ./...
+
       - name: Run tests
         run: go test ./...
 

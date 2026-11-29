@@ -99,7 +99,7 @@ Provide both via a small `install.ps1` script that the user runs once.
 
 ## Graceful shutdown
 
-On `SIGINT`, tray "Quit", or Windows shutdown:
+On `SIGINT` or tray "Quit":
 
 1. Stop accepting new HTTP requests (drain in-flight).
 2. Flush tailer reads and persist offsets.
@@ -107,5 +107,8 @@ On `SIGINT`, tray "Quit", or Windows shutdown:
 4. Close DB.
 5. Exit 0.
 
-A `SIGKILL` equivalent (Task Manager "End task") is fine: WAL guarantees crash recovery
-and tailer offsets are persisted on every batch insert.
+Windows shutdown or sign-out does not run these steps: the systray library
+handles `WM_ENDSESSION` by calling its exit callback (which only logs) and the
+OS then ends the process. That, like a `SIGKILL` equivalent (Task Manager "End
+task"), is fine: WAL guarantees crash recovery and tailer offsets are persisted
+on every batch insert.

@@ -195,8 +195,10 @@ failure means that turn is lost. See the failure-modes table below.
     1. `127.0.0.1` is always bound, for local-only callers (the userscript via
        the host browser, manual `curl` from the host).
     2. The host's interfaces are enumerated and any matching well-known Docker /
-       WSL ranges (Docker Desktop's vEthernet adapter, WSL adapter,
-       `172.16.0.0/12`, `192.168.65.0/24`) are bound too.
+       WSL ranges (`172.16.0.0/12`, `192.168.65.0/24`, `10.0.0.0/8`,
+       `169.254.0.0/16`, which cover Docker Desktop's vEthernet adapter and
+       the WSL adapter) are bound too. On a LAN that itself uses `10.x`, that
+       includes the LAN adapter; the token still guards it.
     3. The listed addresses are appended.
   - An unspecified address in the list (`0.0.0.0` or `::`) stands alone — it
     already covers everything above, and binding it beside a specific address
@@ -283,5 +285,6 @@ failure means that turn is lost. See the failure-modes table below.
 - **Passive primary, active fallback:** avoids the central trap that polling perturbs the
   quota.
 - **Clean HTTP boundary:** lets the CLI, userscript, and any future tunnel coexist.
-- **No auth:** the trust boundary is already the host; layering auth adds risk without
-  added safety in this topology.
+- **Token, not accounts:** loopback callers need nothing, and everything else presents
+  one bearer token (see the network section above). That is enough for a single-user
+  host whose other callers are its own VMs and containers.

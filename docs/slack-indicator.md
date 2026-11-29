@@ -31,12 +31,16 @@ work completes.
 Boundaries:
 
 - **Before window starts** (`t < t0`): session windows only begin on first
-  use; weekly is anchored from snapshots. If no in-window snapshot has
-  arrived, `percent_used` and `slack_fraction` are null and the headroom
-  gate fails (no measurement = don't release). A `percent_used` outside
-  [0, 100] fails the headroom gate the same way.
-- **After window ends** (`t > t1`): `progress=1`, `percent_expected=100`.
-  Slack is informational only; `release_recommended=false`.
+  use; weekly is anchored from snapshots. A new window's `percent_used` is
+  seeded from the latest snapshot at or before its start (the windows
+  engine's `findBaseline`) and refined by in-window snapshots; only when no
+  snapshot exists at all are `percent_used` and `slack_fraction` null, and
+  then the headroom gate fails (no measurement = don't release). A
+  `percent_used` outside [0, 100] fails the headroom gate the same way.
+- **After window ends** (`t > t1`) but before the windows engine rolls the
+  row over (its 30 s tick): `progress=1`, `percent_expected=100`, and the
+  gate keeps comparing against the profile's *end* value, so it can still
+  pass or fail on the last reading for that brief interval.
 
 Threshold meaning: `slack_fraction ≥ T` means "the unused fraction of the
 full quota currently held in surplus relative to uniform pace is at least
@@ -230,7 +234,8 @@ Response:
 
 `release_recommended` is true iff every gate passes. The queue can also read
 the raw fractions and apply its own logic. `percent_used` and `slack_fraction`
-are null whenever no in-window snapshot has arrived; in that state the
+are null only when no snapshot has ever been recorded for that window kind
+(a new window is seeded from the latest earlier snapshot); in that state the
 corresponding headroom gate fails.
 
 `allowed_pace` is the dashboard's green curve at the current instant,
@@ -279,8 +284,9 @@ together.
   that case. An absent window (session or weekly deadlock-breaker, or an
   unreported Fable row) passes its gate, so it adds zero.
 - **Past `window_end`** while the window has not yet rolled over: the wait
-  clamps to zero instead of going negative, even though the gate may still be
-  closed until the windows engine starts the next window.
+  clamps to zero instead of going negative. The gate itself then compares
+  against the profile's end value, so if usage is above that it stays closed
+  until the windows engine rolls the window over (within its 30 s tick).
 - **Null** when a present window has no usable reading (`percent_used` null
   or outside [0, 100]). That gate is closed because there's no measurement,
   not because of pace, so there's no crossing to compute.
@@ -379,5 +385,5 @@ v1 just records the release decision.
 | `GET /slack`: newest snapshots parsed only the session row | Fable reading from the last weekly-bearing snapshot still stands; a session-only row cannot open the gate. |
 | `GET /slack`: snapshot older than `baseline_max_age` | Freshness gate fails.                 |
 | Either endpoint: trayapp restart mid-window        | Recovers from `windows` table state.    |
-| `POST /slack/release`: no window of requested kind | HTTP 409. Queue should not have called `/release` if the corresponding `GET /slack` reported `release_recommended=false`; this catches the misuse. |
+| `POST /slack/release`: no window of requested kind | HTTP 409. Usually misuse (the queue released although `GET /slack` said `release_recommended=false`), but also returned during limbo: the deadlock-breakers pass the headroom gates precisely when no window row exists, so a release `GET /slack` recommended there is still refused, and not recorded. |
 | `POST /slack/release`: required field missing      | HTTP 400.                               |
