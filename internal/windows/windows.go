@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/vector76/cc_usage_dashboard/internal/store"
@@ -12,19 +13,25 @@ import (
 
 // Window represents a session or weekly quota window.
 type Window struct {
-	ID             int64
-	Kind           string // "session" or "weekly"
-	StartedAt      time.Time
-	EndsAt         time.Time
+	ID                  int64
+	Kind                string // "session" or "weekly"
+	StartedAt           time.Time
+	EndsAt              time.Time
 	BaselinePercentUsed *float64 // Percent-used anchor (0–100) from the most-recent in-window snapshot.
 	BaselineSource      string
-	Closed         bool
+	Closed              bool
 }
 
 // Engine maintains the windows table and derives baseline quotas.
 type Engine struct {
-	db *sql.DB
+	db  *sql.DB
 	now func() time.Time // Allows injection of time for testing
+
+	// mu serialises UpdateWindows. The /snapshot and /log handlers, the
+	// OAuth poller and the 30s ticker all call it on the server's one
+	// Engine, and each ensure* step is check-then-insert: unserialised, two
+	// callers that both find no open window would each mint one.
+	mu sync.Mutex
 }
 
 // NewEngine creates a new windows engine.
@@ -43,6 +50,9 @@ func (e *Engine) SetNow(fn func() time.Time) {
 // UpdateWindows updates the windows table after an event or snapshot.
 // This should be called after inserting usage events or snapshots.
 func (e *Engine) UpdateWindows() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	// Get or create the session window
 	if err := e.ensureSessionWindow(); err != nil {
 		return err
@@ -535,4 +545,3 @@ func (e *Engine) findWeeklyBoundary() (time.Time, error) {
 
 	return boundary, nil
 }
-
