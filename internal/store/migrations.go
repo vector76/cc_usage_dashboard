@@ -285,6 +285,25 @@ CREATE TABLE project_folders (
 CREATE INDEX idx_project_folders_project ON project_folders (project_id);
 `,
 	},
+	{
+		Version: 13,
+		Name:    "cover_usage_events_cost_queries",
+		// The dashboard's polled queries (the cost series behind
+		// /api/dashboard/state and the cost-source counts behind /consumption)
+		// read only these four columns over a time range. usage_events rows are
+		// wide (raw_json), so with a plain occurred_at index each matching row
+		// is a random read into the table; on a cold page cache that took
+		// seconds and, under memory pressure, tens of seconds. A covering index
+		// answers them from a few MB of index pages instead. It starts with
+		// occurred_at, so it also serves every range scan the old
+		// idx_usage_events_occurred_at did, which is dropped as redundant.
+		SQL: `
+CREATE INDEX idx_usage_events_cost_cover
+	ON usage_events (occurred_at, cost_usd_equivalent, cost_source, model);
+
+DROP INDEX IF EXISTS idx_usage_events_occurred_at;
+`,
+	},
 }
 
 // ApplyMigrations applies all pending migrations to the database.

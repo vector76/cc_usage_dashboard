@@ -15,6 +15,7 @@ import (
 
 	"github.com/vector76/cc_usage_dashboard/internal/consumption"
 	"github.com/vector76/cc_usage_dashboard/internal/icon"
+	"github.com/vector76/cc_usage_dashboard/internal/respcache"
 	"github.com/vector76/cc_usage_dashboard/internal/slack"
 	"github.com/vector76/cc_usage_dashboard/internal/store"
 )
@@ -158,6 +159,8 @@ type Handler struct {
 	now        func() time.Time
 	// enterprise reports whether to show rolling windows; nil means no.
 	enterprise func() bool
+	// cache, when set, serves /api/dashboard/state (see SetCache).
+	cache *respcache.Cache
 	// loc phases the rolling bar grid to the local clock; nil means time.Local.
 	loc       *time.Location
 	indexHTML []byte
@@ -283,8 +286,30 @@ func (h *Handler) handleReport(w http.ResponseWriter, r *http.Request) {
 	w.Write(h.reportHTML)
 }
 
+// SetCache routes /api/dashboard/state through c (stale-while-revalidate, see
+// internal/respcache), so a slow recompute under load answers with the last
+// good state instead of outlasting the page's fetch timeout. nil, the default,
+// computes on every request. Call before serving traffic.
+func (h *Handler) SetCache(c *respcache.Cache) {
+	h.cache = c
+}
+
 func (h *Handler) handleState(w http.ResponseWriter, r *http.Request) {
-	state, err := h.computeState()
+	encode := func() ([]byte, error) {
+		state, err := h.computeState()
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(state)
+	}
+
+	var body []byte
+	var err error
+	if h.cache != nil {
+		body, err = h.cache.Get("state", encode)
+	} else {
+		body, err = encode()
+	}
 	if err != nil {
 		slog.Error("dashboard state computation failed", "err", err)
 		w.Header().Set("Content-Type", "application/json")
@@ -294,7 +319,7 @@ func (h *Handler) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(state)
+	_, _ = w.Write(body)
 }
 
 func (h *Handler) computeState() (*State, error) {

@@ -313,6 +313,11 @@ func main() {
 	srv.SetEnterprise(enterpriseDetector(cfg.Plan, planDetector.Enterprise))
 	slog.Info("dashboard plan mode", "plan", cfg.Plan)
 
+	// The dashboard polls /api/dashboard/state and /consumption every 10s and
+	// gives up after 30s. Under memory/CPU pressure the underlying queries can
+	// run longer than that, so serve the last good answer rather than hang.
+	srv.EnableResponseCache()
+
 	// stop signals every background loop (retention pruner, windows ticker)
 	// to exit; wg lets shutdown wait for them. Each tailer has its own
 	// stopChan + doneChan and is stopped via tailers.Stop() so we don't

@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/vector76/cc_usage_dashboard/internal/consumption"
+	"github.com/vector76/cc_usage_dashboard/internal/respcache"
 )
 
 // handleConsumption processes GET /consumption?period=24h requests.
@@ -16,8 +17,20 @@ func (s *Server) handleConsumption(w http.ResponseWriter, r *http.Request) {
 		period = "24h"
 	}
 
-	calc := consumption.NewCalculator(s.store.DB())
-	result, err := calc.Calculate(period)
+	calculate := func() ([]byte, error) {
+		result, err := consumption.NewCalculator(s.store.DB()).Calculate(period)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(result)
+	}
+	var body []byte
+	var err error
+	if s.consumptionCache != nil {
+		body, err = s.consumptionCache.Get(period, calculate)
+	} else {
+		body, err = calculate()
+	}
 	if err != nil {
 		// We log the period (so debugging stays possible) but never echo
 		// it in the response body — the dashboard renders d.period via
@@ -36,5 +49,17 @@ func (s *Server) handleConsumption(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(result)
+	w.Write(body)
+}
+
+// EnableResponseCache turns on stale-while-revalidate caching for the two
+// endpoints the dashboard polls (/api/dashboard/state and /consumption; see
+// internal/respcache). Off by default so tests that write and then query see
+// live data; cmd/trayapp enables it. Safe to call once before serving
+// traffic; concurrent calls are not supported.
+func (s *Server) EnableResponseCache() {
+	s.consumptionCache = respcache.New(respcache.Options{})
+	if s.dashboardHandler != nil {
+		s.dashboardHandler.SetCache(respcache.New(respcache.Options{}))
+	}
 }

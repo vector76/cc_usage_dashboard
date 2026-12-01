@@ -19,6 +19,7 @@ import (
 	"github.com/vector76/cc_usage_dashboard/internal/dashboard"
 	"github.com/vector76/cc_usage_dashboard/internal/feedback"
 	"github.com/vector76/cc_usage_dashboard/internal/ingest"
+	"github.com/vector76/cc_usage_dashboard/internal/respcache"
 	"github.com/vector76/cc_usage_dashboard/internal/slack"
 	"github.com/vector76/cc_usage_dashboard/internal/store"
 	"github.com/vector76/cc_usage_dashboard/internal/windows"
@@ -66,6 +67,10 @@ type Server struct {
 	tailerStatus     TailerStatus
 	reimporter       Reimporter
 	oauthStatus      OAuthStatusSource
+
+	// consumptionCache serves /consumption when EnableResponseCache was
+	// called; nil computes on every request.
+	consumptionCache *respcache.Cache
 
 	// reimportInFlight guards against a second /admin/reimport request
 	// piling on while one is already running — the operation is already

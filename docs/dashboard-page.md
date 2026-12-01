@@ -132,6 +132,32 @@ handling, superseded responses, the in-flight guard — is exercised by
 standalone routes, so a module that the tests cover can't quietly stop
 being the module the page runs.
 
+## Slow-request resilience
+
+The page polls every 10 s and aborts a fetch after 30 s (`FETCH_TIMEOUT_MS`), then shows
+"Not updating: request timed out". The server's slow-request log (`trayapp.log`, `slow request`
+lines) showed why that fired: `gate_ms` was 0 and `handler_ms` equalled the total, so the time
+was spent inside the queries, not queued behind auth. On a warm page cache they take
+milliseconds, but under memory pressure the OS evicts SQLite's pages from the 270+ MB database
+and each query re-reads them from disk. Light on CPU, heavy on I/O, so a loaded machine made
+them 10-60x slower than usual. Two changes address it; the browser timeout was deliberately
+left alone.
+
+- **Covering index** (see docs/data-model.md): the hot queries read a few MB of index pages
+  instead of scattered table pages, shrinking the working set that has to stay cached.
+- **Stale-while-revalidate response cache** (`internal/respcache`) on `/api/dashboard/state` and
+  `/consumption`, enabled by `cmd/trayapp` through `Server.EnableResponseCache`. A result younger
+  than 3 s is reused. Past that, one shared recompute starts and the caller waits up to 1 s for
+  it, which is normally ample, so the page still gets current data. If the recompute is slower
+  the caller gets the previous result at once and the recompute finishes in the background for
+  the next poll. Concurrent callers never stack duplicate queries behind a slow one, a failed
+  recompute is never cached (the last good value keeps being served), and a result older than
+  5 min is not served in place of computing. `/consumption` keys on the `period` parameter, so
+  the cache holds at most 32 entries.
+
+The cache is off by default (`New` leaves it unset) so tests that write and then query see live
+data; `internal/server/respcache_test.go` covers the enabled behaviour.
+
 ## Enterprise mode (rolling windows)
 
 Enterprise accounts report no session or weekly rows: `GET /api/oauth/usage`

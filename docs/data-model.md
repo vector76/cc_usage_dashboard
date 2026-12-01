@@ -47,7 +47,14 @@ Constraints:
 
 - Unique `(session_id, message_id)` where both non-null. Lets the tailer and a hook-driven
   POST coexist without double-counting.
-- Index on `occurred_at` for window queries.
+- Covering index `idx_usage_events_cost_cover` on
+  `(occurred_at, cost_usd_equivalent, cost_source, model)` (migration 13). Rows are wide
+  (`raw_json`), so the polled cost queries (the dashboard's bucketed cost series and the
+  `/consumption` counts) must be answered from the index alone; with a plain `occurred_at`
+  index every matching row was a random read into the table, which took seconds on a cold page
+  cache. The leading `occurred_at` column keeps it usable for any plain time-range scan, so it
+  replaced the old `occurred_at`-only index. `TestHotCostQueriesUseCoveringIndex` pins the plan:
+  a query edited to read another column falls off the index.
 
 ### `projects` and `project_folders`
 
