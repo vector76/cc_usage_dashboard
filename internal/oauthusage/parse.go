@@ -2,10 +2,9 @@
 // endpoint (GET https://api.anthropic.com/api/oauth/usage) using the access
 // token Claude Code stores locally.
 //
-// This is a distinct data source from the userscript (docs/userscript.md):
-// it reads the same account-scoped quota Anthropic renders on the usage
+// It reads the same account-scoped quota Anthropic renders on the usage
 // page, but as structured JSON rather than scraped DOM, and without needing
-// a browser tab open. Like the userscript it is non-perturbing — the
+// a browser tab open. It is non-perturbing — the
 // endpoint reports usage, it does not consume it, and repeated reads were
 // observed not to open a 5-hour window — which is what makes it admissible
 // as an automated source where invoking Claude Code itself is not (see
@@ -59,8 +58,8 @@ type Reading struct {
 
 	// FableWeeklyUsed has no window companion: the API reports the same
 	// reset boundary for the scoped row as for the weekly aggregate, so
-	// the series is anchored on the existing weekly window. Mirrors the
-	// userscript's fable_weekly_used.
+	// the series is anchored on the existing weekly window. Maps to the
+	// snapshot payload's fable_weekly_used.
 	FableWeeklyUsed *float64
 
 	// SessionActive and WeeklyActive are always nil, and deliberately so.
@@ -73,8 +72,9 @@ type Reading struct {
 	//
 	// The limbo signal these fields feed has a tri-state convention where
 	// absent means "unknown" (docs/data-sources.md), so leaving them nil
-	// is a correct encoding rather than a stopgap, and the userscript
-	// stays the authority on limbo. They are carried here — rather than
+	// is a correct encoding rather than a stopgap: limbo is reported only
+	// by a client that posts session_active/weekly_active to /snapshot.
+	// They are carried here — rather than
 	// omitted — so the decision is visible at the point a future mapping
 	// would be written, and pinned by
 	// TestParseDoesNotInferActivityFromIsActive.
@@ -143,8 +143,8 @@ func Parse(body []byte) (*Reading, error) {
 
 	// The Fable sub-row alone is never sufficient — it is optional and
 	// plan-dependent, so accepting it would suppress the error that fires
-	// when the rows we actually depend on go missing. Same rule the
-	// userscript applies to the page (docs/userscript.md, "Endpoint").
+	// when the rows we actually depend on go missing. The retired browser
+	// userscript applied the same rule to the page.
 	if r.SessionUsed == nil && r.WeeklyUsed == nil {
 		return nil, ErrNoUsableLimits
 	}

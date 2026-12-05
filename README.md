@@ -23,19 +23,17 @@ The official UI shows a current point-in-time view. This project adds:
 
 The trayapp is the server, the database (SQLite), and the dashboard, all in one Go binary
 that lives in your system tray. It tails Claude Code's session JSONL files in
-`~/.claude/projects/`, and also accepts HTTP POSTs from container-side Stop hooks and
-from a browser userscript.
+`~/.claude/projects/`, accepts HTTP POSTs from container-side Stop hooks, and can
+poll Anthropic's usage endpoint for the session and weekly quota percentages.
 
 ```
 +---------------------------- Windows host -----------------------------+
 |                                                                       |
-|   [Browser] -- userscript (when claude.ai is open) --+                |
-|                                                       \               |
-|                                                        v              |
 |   [Tray app: Go .exe]   <----- HTTP -----   [Containers: Linux CLI]   |
 |     - HTTP server                                                     |
 |     - SQLite DB                                                       |
 |     - passive ingest: ~/.claude JSONL tail + container Stop hooks     |
+|     - quota poll: Anthropic usage endpoint (opt-in, OAuth token)      |
 |     - tray UI (status, slack indicator)                               |
 |     - dashboard (served from same process at http://localhost:27812)  |
 |                                                                       |
@@ -173,25 +171,25 @@ The trayapp's tray UI is Windows-only; on Linux it builds as a headless
 server. Cross-compiling the Windows .exe from Linux is now toolchain-free
 (no mingw needed) thanks to the pure-Go SQLite driver.
 
-## Userscript installation
+## Quota figures (OAuth usage polling)
 
-The userscript posts the dashboard's reported quota numbers to the trayapp so
-Tier 1 (passive observation) has an authoritative anchor. It lives at
-[`userscript/claude-usage-snapshot.user.js`](userscript/claude-usage-snapshot.user.js).
+Token counts and cost come from the passive ingest above, but the session and
+weekly quota percentages, which anchor the burn-down charts and the slack
+signal, come from Anthropic's usage endpoint. The trayapp reads it with the
+access token Claude Code already stores, so no browser tab needs to be open. It
+is off by default; turn it on in `%APPDATA%\usage_dashboard\config.yaml`:
 
-1. Install [Tampermonkey](https://www.tampermonkey.net/) or
-   [Violentmonkey](https://violentmonkey.github.io/) in your browser.
-2. Open `userscript/claude-usage-snapshot.user.js` and let the manager
-   install it (drag the file in, or open the GitHub raw URL).
-3. Grant `GM.xmlHttpRequest` and `@connect localhost` / `@connect 127.0.0.1`
-   when prompted.
-4. Make sure the trayapp is running (default port `27812`).
-5. Open `https://claude.ai/` in any tab — the script posts one snapshot per
-   minute once the quota DOM nodes are detected.
+```yaml
+oauth_usage:
+  enabled: true
+  poll_interval_seconds: 180
+  refresh_with_claude: true   # run `claude -p /usage` when the token goes stale
+```
 
-See `userscript/README.md` for troubleshooting and `docs/userscript.md` for
-the snapshot payload schema and the rationale (mixed content, CORS, Private
-Network Access).
+See `docs/data-sources.md` for how this source works and its caveats, and
+`docs/configuration.md` for every option. The snapshot endpoint (`POST /snapshot`)
+stays open to other clients; an earlier browser userscript that posted figures
+scraped from claude.ai has been retired in favor of this poller.
 
 ## Documentation
 

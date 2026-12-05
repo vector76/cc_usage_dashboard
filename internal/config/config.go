@@ -90,16 +90,16 @@ type Config struct {
 		Token string `yaml:"token"`
 	} `yaml:"uplink"`
 
-	// OAuthUsage polls Claude Code's OAuth usage endpoint for the same
-	// account-scoped quota figures the userscript scrapes from the DOM,
-	// as structured JSON and without a browser tab open. See
+	// OAuthUsage polls Claude Code's OAuth usage endpoint for the
+	// account-scoped quota figures claude.ai's usage page shows, as
+	// structured JSON and without a browser tab open. See
 	// internal/oauthusage and docs/data-sources.md.
 	//
 	// Off by default: it makes scheduled requests to Anthropic's API,
 	// which is not a behavior an existing install should acquire merely
-	// by upgrading. Turning it on does not disable the userscript —
-	// both may run, and their snapshots are tagged with distinct
-	// sources so the two can be compared rather than silently merged.
+	// by upgrading. Other clients may still post to /snapshot; their
+	// snapshots are tagged with distinct sources so they can be
+	// compared rather than silently merged.
 	OAuthUsage struct {
 		Enabled bool `yaml:"enabled"`
 		// PollIntervalSeconds is deliberately unhurried. The endpoint is

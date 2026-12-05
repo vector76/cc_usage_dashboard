@@ -8,9 +8,9 @@ const path = require('node:path');
 const {
     VOLUME_FAMILY_ORDER,
     VOLUME_FAMILY_COLORS,
-} = require('../../internal/dashboard/static/grouping');
+} = require('../static/grouping');
 
-const STATIC_DIR = path.join(__dirname, '..', '..', 'internal', 'dashboard', 'static');
+const STATIC_DIR = path.join(__dirname, '..', 'static');
 
 // Every family the stack/legend iterates must have a colour. Adding a family to
 // the order and forgetting the colour renders it as `undefined`, which browsers
@@ -31,7 +31,7 @@ test('every ordered family has a colour', () => {
 // other fails here rather than showing up as an uncoloured segment.
 test('families match the Go ModelFamily classifier', () => {
     const src = fs.readFileSync(
-        path.join(__dirname, '..', '..', 'internal', 'consumption', 'breakdown.go'),
+        path.join(__dirname, '..', '..', 'consumption', 'breakdown.go'),
         'utf8',
     );
     const fn = src.match(/func ModelFamily\(model string\) string \{[\s\S]*?\n\}/);

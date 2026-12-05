@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-const { groupPolylines } = require('../../internal/dashboard/static/grouping');
+const { groupPolylines } = require('../static/grouping');
 
 test('mixed continuity flags split into the expected polylines', () => {
     const points = [

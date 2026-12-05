@@ -117,7 +117,7 @@ any of them a reflected-XSS sink. See `docs/design-decisions.md`.
 The charts are drawn inline in `index.html` — they are SVG-building code
 with no interesting arithmetic to pin. The rules that *are* worth pinning
 live in two require-able modules that the page loads as plain scripts and
-`userscript/test/` exercises directly:
+`internal/dashboard/jstest/` exercises directly (`make test-js`):
 
 - `static/grouping.js` — polyline splitting, family order and colours.
 - `static/summary.js` — allowance extrapolation, the slack-release state
@@ -125,7 +125,7 @@ live in two require-able modules that the page loads as plain scripts and
 
 The inline fetch and poll logic of this page and `/report` — failure
 handling, superseded responses, the in-flight guard — is exercised by
-`userscript/test/dashboard-pages.test.js`, which runs each page's inline
+`internal/dashboard/jstest/dashboard-pages.test.js`, which runs each page's inline
 `<script>` in a Node `vm` context against a minimal fake DOM and fetch.
 
 `internal/server/dashboard_test.go` asserts both are reachable as

@@ -16,7 +16,7 @@ import (
 
 // TestOAuthPollerWritesSnapshotToStore closes the last gap the unit tests
 // leave open: that a reading actually lands in the database, through the
-// same path the userscript's POST takes, tagged as its own source.
+// same path a POST /snapshot takes, tagged as its own source.
 //
 // Everything below the stub endpoint is real — real Store, real Server,
 // real RecordSnapshot, real window derivation.

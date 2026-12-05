@@ -41,7 +41,7 @@ slack:
     - [100, 10]
 
   # Refuse slack when the newest usage snapshot is older than this many
-  # seconds (the userscript has stopped posting).
+  # seconds (the quota source has stopped reporting).
   # baseline_max_age_seconds: 480
 
   # Legacy scalar thresholds. Consulted only when the corresponding
@@ -105,19 +105,20 @@ slack:
 #   cowork_sessions_dir: "%APPDATA%\\Claude\\local-agent-mode-sessions"
 
 # ---------------------------------------------------------------------------
-# OAuth usage polling. Reads the same account-scoped quota percentages the
-# userscript scrapes from claude.ai, but as structured JSON straight from
-# Anthropic's API, using the access token Claude Code already stores. No
-# browser tab needs to be open, and the reset boundaries arrive as exact
-# timestamps instead of hints like "Resets Thu 3:50 AM".
+# OAuth usage polling. Reads the account-scoped quota percentages that
+# claude.ai's usage page shows, as structured JSON straight from Anthropic's
+# API, using the access token Claude Code already stores. No browser tab
+# needs to be open, and the reset boundaries arrive as exact timestamps.
+# This is the way to get session and weekly quota figures onto the
+# dashboard and into the slack signal.
 #
 # Reading usage does not consume it: repeated polls were observed not to
 # open a 5-hour window. That is what separates this from invoking Claude
 # Code to read the figures, which does.
 #
-# Off by default. Enabling it does NOT disable the userscript — run both
-# and their snapshots are recorded under different sources, so the two can
-# be compared rather than silently merged.
+# Off by default. Its snapshots are recorded under source "oauth"; any
+# other client posting to /snapshot keeps its own source label, so sources
+# can be compared rather than silently merged.
 #
 # Known gap: the access token lives about 8 hours and is refreshed only
 # when Claude Code itself runs, so a machine idle overnight will see this

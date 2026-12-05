@@ -5,7 +5,8 @@ import (
 )
 
 // SourceOAuth tags snapshots read from Claude Code's OAuth usage endpoint,
-// as distinct from "userscript" rows scraped off claude.ai.
+// as distinct from rows other clients post to /snapshot (historically
+// "userscript" rows scraped off claude.ai).
 //
 // Keeping them separable is the point: both sources may run at once, and
 // the system never averages or splits the difference between sources.
@@ -35,7 +36,7 @@ func SnapshotRequestFromOAuth(s oauthusage.Snapshot) SnapshotRequest {
 }
 
 // OAuthSink returns a Sink that records poller readings through the same
-// validate/store/derive path the userscript's POST takes.
+// validate/store/derive path a POST /snapshot takes.
 func (s *Server) OAuthSink() oauthusage.Sink {
 	return func(snap oauthusage.Snapshot) error {
 		_, err := s.RecordSnapshot(SnapshotRequestFromOAuth(snap))

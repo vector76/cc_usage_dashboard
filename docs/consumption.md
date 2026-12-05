@@ -15,8 +15,9 @@ presentation choice with a threshold in it, not a measurement.
 
 - `cost_usd_equivalent` summed over `usage_events.occurred_at` in the
   period. Same column the dashboard's per-window consumed totals use.
-- `quota_snapshots.session_used` / `weekly_used` (each 0–100, snapshotted
-  by the userscript) walked across the period.
+- `quota_snapshots.session_used` / `weekly_used` (each 0–100, written by
+  the quota source — normally the OAuth usage poller) walked across the
+  period.
 
 ## Percent-consumed derivation
 
@@ -31,16 +32,16 @@ last snapshot, but in practice snapshots arrive right up to window
 end, so the missed tail is small.
 
 "Start" detection is per kind, because the persisted
-`continuous_with_prev` column is decided by the userscript from
+`continuous_with_prev` column is decided by the snapshot client from
 session-only signals (cold start, >15-min wall-clock gap, session %
-decrease, or `session_window_ends` jump > 1 hr — see
-`docs/userscript.md`). Applying that flag verbatim to the weekly walk
-would turn every session reset inside the period into a phantom
-weekly reset and re-charge `weekly_used` into the total each time.
+decrease, or `session_window_ends` jump > 1 hr — see `decideContinuity`
+in `internal/oauthusage/continuity.go`). Applying that flag verbatim to
+the weekly walk would turn every session reset inside the period into a
+phantom weekly reset and re-charge `weekly_used` into the total each time.
 
 - **Session walk** — `curr.continuous_with_prev` is the primary signal,
   but a flag of `false` alone is not enough to declare a reset. The
-  userscript marks any > 15-minute wall-clock gap as `false`, even
+  snapshot client marks any > 15-minute wall-clock gap as `false`, even
   when the session window did not actually reset (the user just
   stepped away); accepting that at face value adds `curr.session_used`
   as phantom consumption for every idle gap. The walker requires
@@ -113,7 +114,7 @@ not bounded at 100.
 - **Window-reset detection** is per kind. The session walk consults
   the persisted `continuous_with_prev` flag but cross-checks an
   explicit `false` against a numeric drop in `session_used` before
-  declaring a reset, so the userscript's 15-min-gap continuity break
+  declaring a reset, so the client's 15-min-gap continuity break
   doesn't masquerade as a fresh session whenever the user steps away.
   The weekly walk ignores the flag entirely and infers a reset from a
   strict decrease in `weekly_used`, because the flag carries
@@ -153,7 +154,7 @@ whole session window is worth about $40.
 
 `extrapolateAllowance` in `internal/dashboard/static/summary.js` is the
 single source of truth for the rule;
-`userscript/test/summary.test.js` covers it.
+`internal/dashboard/jstest/summary.test.js` covers it.
 
 ### Why a single division rather than a fit
 
@@ -167,9 +168,9 @@ already does.
 ### The 10% floor
 
 Below 10% consumed the estimate is reported as "insufficient data" rather
-than a number. The percent gauges are scraped from Anthropic's UI at
-whole- or near-whole-percent resolution, so a reading of 3% carries about
-±0.5% of quantization error — a ±17% band on the result, and worse the
+than a number. Anthropic reports the quota percentages at whole-percent
+resolution, so a reading of 3% carries about ±0.5% of quantization
+error — a ±17% band on the result, and worse the
 closer to zero it gets. At 10% the band is down to ±5%, which is honest
 enough to print. In practice this is what a 24h period usually hits on the
 weekly window; 7d or 30d clears it.
@@ -183,7 +184,7 @@ better-measured $175 per session window than any single window's reading.
 
 ### Zero dollars is not zero allowance
 
-Percent comes from the userscript's snapshots; dollars come from
+Percent comes from quota snapshots; dollars come from
 `usage_events`, written by the tailer. A half-configured install can have
 one running and not the other, which would make the division print a
 confident $0.00 allowance. `consumed_usd <= 0` is therefore also

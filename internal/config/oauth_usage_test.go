@@ -10,8 +10,8 @@ import (
 
 // TestOAuthUsageDisabledByDefault pins the source as opt-in. It polls
 // Anthropic's API on a timer, which is a behavior change no existing
-// install should acquire just by upgrading; the userscript keeps working
-// untouched until the user turns this on deliberately.
+// install should acquire just by upgrading; the user turns it on
+// deliberately.
 func TestOAuthUsageDisabledByDefault(t *testing.T) {
 	cfg, err := Load("")
 	if err != nil {

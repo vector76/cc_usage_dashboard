@@ -180,8 +180,8 @@ and the slack gate that releases real work.
 **Decision.** A per-install bearer token, demanded from every peer that is
 not loopback:
 
-- Loopback is exempt, so the userscript, the dashboard, and host-side
-  `curl` keep working with no setup, and the host keeps its old trust.
+- Loopback is exempt, so the dashboard and host-side `curl` keep working
+  with no setup, and the host keeps its old trust.
 - Docker/WSL containers are *not* exempt, even though they were trusted
   before. Once `0.0.0.0` is the default, "came in on a Docker adapter" is not
   a boundary worth defending separately, and one rule — loopback or token —

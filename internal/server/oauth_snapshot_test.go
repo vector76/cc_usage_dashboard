@@ -56,8 +56,8 @@ func TestSnapshotRequestFromOAuth(t *testing.T) {
 // honest. The API's is_active does not mean "this window is open" (it read
 // false while session utilization climbed 3% -> 7%), so this source has no
 // information to offer and must leave the fields absent — which the
-// tri-state convention already reads as "unknown". The userscript remains
-// the only source that reports limbo.
+// tri-state convention already reads as "unknown". Only a client posting
+// session_active/weekly_active to /snapshot reports limbo.
 func TestSnapshotRequestFromOAuthLeavesActivityUnknown(t *testing.T) {
 	session := 3.0
 	got := SnapshotRequestFromOAuth(oauthusage.Snapshot{

@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const {
     presentFamilies,
     VOLUME_FAMILY_ORDER,
-} = require('../../internal/dashboard/static/grouping');
+} = require('../static/grouping');
 
 function bucket(byFamily, costUsd) {
     const total = costUsd != null

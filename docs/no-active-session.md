@@ -5,8 +5,8 @@ open: the corresponding row replaces its "Resets in N hr M min" /
 "Resets <Day> H:MM PM" hint with the phrase **"Starts when a message
 is sent."** This applies independently to the 5-hour "Current session"
 row and the weekly "All models" row. This page documents how that
-state propagates end-to-end through the trayapp, from userscript
-detection to the slack gate, so behaviour in limbo is consistent and
+state propagates end-to-end through the trayapp, from the snapshot
+source to the slack gate, so behaviour in limbo is consistent and
 intentional rather than an accident of which component happens to
 default to what.
 
@@ -42,13 +42,12 @@ Throughout the system, `session_active` and `weekly_active` are each
   decide. Downstream consumers must not infer either presence or
   absence.
 
-`true` is rarely emitted. The userscript never sets it; it relies on
-the absence of the field to mean "I saw a normal Resets hint, so
-nothing limbo-specific to report." Other ingestion paths may set it
-explicitly when they have a positive truth signal.
+`true` is rarely emitted. No current source sets it: absence of the
+field means "nothing limbo-specific to report." An ingestion path may
+set it explicitly when it has a positive truth signal.
 
-The weekly path mirrors the session path one-to-one: same DOM scan,
-same nullable INTEGER column (`weekly_active`, migration v6), same
+The weekly path mirrors the session path one-to-one: same tri-state
+signal, same nullable INTEGER column (`weekly_active`, migration v6), same
 "refuse to mint phantoms" guard in the windows engine, same
 hypothetical placeholder in the dashboard. The only behavioural
 asymmetry is that the weekly engine does **not** early-close an
@@ -59,42 +58,31 @@ via natural expiry.
 
 ## End-to-end flow
 
-### 1. Userscript: detect limbo, emit `session_active=false` / `weekly_active=false`
+### 1. Snapshot source: report limbo as `session_active=false` / `weekly_active=false`
 
-`userscript/claude-usage-snapshot.user.js` scans both the Current
-session row's DOM and the Weekly row's DOM for the literal text
-"Starts when a message is sent" (case-insensitive) via a shared
-`isLimboLabel(bar)` helper. When found on the session row, the
-snapshot POST body includes `"session_active": false`; when found on
-the weekly row, it includes `"weekly_active": false`. When not found,
-the corresponding field is omitted — absence encodes "unknown," not
-"active." Both fields are independent: the page commonly shows one
-row in limbo while the other is normal. See `docs/userscript.md` and
-`docs/data-sources.md`.
+A snapshot client that can positively see limbo includes
+`"session_active": false` and/or `"weekly_active": false` in its
+`POST /snapshot` body; when it cannot, it omits the field — absence
+encodes "unknown," not "active." The two fields are independent: the
+usage page commonly shows one row in limbo while the other is normal.
+See `docs/data-sources.md` for the payload.
 
-**Cadence under limbo is sparse and freshness-driven, not periodic.**
-The userscript's freshness-driven dedup gate (see `docs/userscript.md`)
-emits only on a meaningful-change signal. Inside limbo the visible
-percent is frozen and the row text is constant ("Starts when a
-message is sent"), so the only signals that fire are the limbo
-text appearing or disappearing and — once the userscript is in limbo
-— a strict *decrease* in the parsed "Last updated" age, which
-indicates that claude.ai's own poll fetched a fresh page. Consequently
-any consumer that previously assumed a snapshot every backstop tick
-must instead treat the limbo observation stream as event-driven:
-an event happens when limbo is entered, an event happens each time
-a fresh poll lands, and an event happens when limbo is exited.
-There is no fixed interval.
+The OAuth usage poller always leaves both fields absent. The API's
+`is_active` flag does not mean "this window is open" (it has been seen
+`false` while session utilization climbed), so mapping it would assert
+limbo that is not there; see the `Reading` comment in
+`internal/oauthusage/parse.go`. Explicit-false rows in existing
+databases come from the former browser userscript, which read the
+"Starts when a message is sent" text off each row of the usage page.
 
-What reaches the DB is sparser still: the limbo-entered observation
-inserts a new row, but each subsequent fresh-poll observation
-typically matches every "match" field of the previous one, so the
-server-side write-time slide (`docs/data-model.md`) collapses them
-onto the existing row by refreshing its `observed_at`/`received_at`.
-A limbo run therefore tends to surface as a single row whose
-timestamps creep forward as fresh polls land, bracketed by the
-limbo-entered start and a continuity-flagged-false row when limbo
-exits.
+A limbo run tends to surface in the DB as a single row: the
+limbo-entered observation inserts a new row, but each later
+observation typically matches every "match" field of the previous one,
+so the server-side write-time slide (`docs/data-model.md`) collapses
+them onto the existing row by refreshing its
+`observed_at`/`received_at`. The run ends at the first row whose
+`session_active` / `weekly_active` differs, since those columns are
+among the "match" fields.
 
 ### 2. Snapshot ingestion: persist tri-state to `quota_snapshots`
 
@@ -224,9 +212,9 @@ path.
 
 ## Invariants
 
-- The userscript never emits `session_active=true` or
-  `weekly_active=true`. Absence of either field is the only way "I saw
-  a normal Resets hint" is communicated.
+- No current snapshot source emits `session_active=true` or
+  `weekly_active=true`. Absence of either field is the only way "no
+  limbo observed" is communicated.
 - The trayapp never invents `session_active` / `weekly_active` from
   `*_used`. A snapshot with `weekly_used=0` and no `weekly_active`
   field is "unknown," not "limbo."
@@ -235,8 +223,8 @@ path.
 - While the most recent snapshot has `session_active=false`, no new
   session window opens, regardless of arriving `usage_events` or
   later snapshots that still assert limbo. Recovery requires a newer
-  snapshot whose `session_active` is not `false` (typically the
-  userscript seeing a normal "Resets in …" hint again); from there
+  snapshot whose `session_active` is not `false` (every OAuth poller
+  reading qualifies, since it leaves the field absent); from there
   either a future `session_window_ends` or a fresh `usage_event`
   past the last closed window can mint a new row.
 - The weekly equivalent is narrower: `weekly_active=false` only blocks

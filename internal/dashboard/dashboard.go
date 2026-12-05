@@ -670,7 +670,7 @@ func (h *Handler) loadVolumeSeriesPhased(db *sql.DB, startedAt, endsAt time.Time
 // "fable_weekly" is not a window kind — no windows row ever carries it. It
 // selects the fable_weekly_used column against the weekly window's own
 // boundary column, because the usage page reports one reset time for both
-// weekly rows. Rows predating the column (or from a userscript that doesn't
+// weekly rows. Rows predating the column (or from a source that doesn't
 // report it) are NULL and filtered out by the IS NOT NULL clause, so the
 // series simply begins where the observations do.
 func (h *Handler) loadUsedSeries(db *sql.DB, kind string, startedAt, endsAt time.Time) ([]UsedSeriesPoint, error) {

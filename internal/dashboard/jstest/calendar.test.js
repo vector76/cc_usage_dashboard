@@ -10,7 +10,7 @@ const assert = require('node:assert');
 
 const {
     startOfDay, addDays, startOfWeek, periodBoundaries, rangeBoundaries,
-} = require('../../internal/dashboard/static/calendar');
+} = require('../static/calendar');
 
 const local = (y, m, d, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
 const ymd = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()];

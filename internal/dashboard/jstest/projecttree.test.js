@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 
 const { folderKey, makeResolver, buildFolderTree } =
-    require('../../internal/dashboard/static/projecttree');
+    require('../static/projecttree');
 
 // Same cases as internal/folder/folder_test.go TestKey: the page and the
 // server must agree on which spellings are one folder.

@@ -23,7 +23,7 @@ type SnapshotRequest struct {
 	WeeklyWindowEnds  *time.Time `json:"weekly_window_ends"`
 	// FableWeeklyUsed is the "Fable" sub-row under the Weekly limits
 	// heading, 0–100. Nil when absent, which covers both an older
-	// userscript and a page that doesn't render the row (the sub-row is
+	// client and an account that doesn't have the row (the sub-row is
 	// plan-dependent). There is no fable_window_ends: the page reports the
 	// same reset time for the Fable row as for the weekly aggregate, so
 	// the series is anchored on the existing weekly window.
@@ -42,8 +42,8 @@ type SnapshotRequest struct {
 //
 // Session windows are 5h, weekly windows are 7d. The fudge factors absorb
 // snapshot-to-fire latency and small clock drift; ObservedAt's wider past
-// bound accommodates the userscript's "Last updated: N minutes ago"
-// staleness adjustment.
+// bound accommodates a page-scraping client back-dating by "Last updated:
+// N minutes ago".
 const (
 	maxSessionEndsFuture = 6 * time.Hour
 	maxWeeklyEndsFuture  = 8 * 24 * time.Hour
@@ -89,7 +89,7 @@ var ErrInvalidSnapshot = errors.New("invalid snapshot")
 
 // RecordSnapshot validates, stores, and derives windows for one snapshot.
 //
-// This is the single path every quota source takes. The userscript reaches
+// This is the single path every quota source takes. External clients reach
 // it through POST /snapshot; the OAuth usage poller calls it directly,
 // in-process. Routing both through here is what keeps timestamp
 // validation, raw-JSON retention, metrics and window derivation from
@@ -139,8 +139,8 @@ func (s *Server) deriveWindows() {
 // *_window_ends fields are wildly out of range. The window-ends fields
 // drive the engine's reset-boundary math; an unbounded value here would
 // freeze a window indefinitely (year 9999) or shove it into the deep
-// past. Absent *_window_ends are tolerated — the userscript may omit the
-// reset hint when the source DOM doesn't expose one — but ObservedAt is
+// past. Absent *_window_ends are tolerated — a client may not know the
+// reset boundary — but ObservedAt is
 // required: stored as year 1 it would drop out of every "latest by
 // observed_at" query, and a plateau slide would rewrite the previous row's
 // timestamp to it.

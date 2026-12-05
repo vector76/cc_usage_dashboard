@@ -8,17 +8,13 @@ and no cross-machine state.
 ```
 +------------------------------- Windows host -------------------------------+
 |                                                                            |
-|  Browser (logged in to claude.ai)                                          |
-|     |                                                                      |
-|     | userscript POST                                                      |
-|     v                                                                      |
 |  +----------------------------- trayapp.exe ------------------------------+|
 |  |                                                                        ||
 |  |  HTTP server (binds 127.0.0.1 + detected Docker/WSL adapters;          ||
 |  |               non-loopback callers need the access token)              ||
 |  |    POST /log                  <- per-invocation token usage            ||
 |  |    POST /snapshot             <- authoritative quota numbers           ||
-|  |    POST /parse_error          <- userscript / tailer parse failures    ||
+|  |    POST /parse_error          <- client / tailer parse failures        ||
 |  |    POST /slack/release        <- queue reports a released job          ||
 |  |    GET  /slack                <- current slack signal (external queue) ||
 |  |    GET  /consumption          <- USD + percent-of-quota over a period  ||
@@ -37,6 +33,8 @@ and no cross-machine state.
 |  |  SQLite DB (single file, WAL mode)                                     ||
 |  |                                                                        ||
 |  |  Session log tailer  -> reads ~/.claude/projects/**/*.jsonl            ||
+|  |                                                                        ||
+|  |  OAuth usage poller  -> GET api.anthropic.com/api/oauth/usage (opt-in) ||
 |  |                                                                        ||
 |  |  Tray UI  -> shows burn %, slack indicator, opens dashboard            ||
 |  +------------------------------------------------------------------------+|
@@ -69,11 +67,11 @@ with an uplink (`uplink.url`, see `docs/configuration.md`) so its
 
 This exists because the quota is shared server-side but the recording is
 not: Anthropic bills both machines against one account, so the host's
-scraped percentages already include the VM's spend while its event stream
+quota percentages already include the VM's spend while its event stream
 does not. Without forwarding, the host's tokens and its percentages
 disagree — and the gap grows with VM usage.
 
-Only events move. Snapshots stay put (a VM has no browser on claude.ai),
+Only events move. Snapshots stay put (the host reads the shared quota itself),
 costs are recomputed by the receiver from its own price table, and the
 receiver's windows engine derives from the combined stream as if the events
 had been local — which is correct precisely because the quota is shared.
@@ -115,11 +113,13 @@ Defaults to `host.docker.internal:27812` but reads `CLUSAGE_HOST` and `CLUSAGE_P
 For environments where adding a binary is awkward, the same endpoints are reachable with
 plain `curl` — the CLI is convenience, not requirement.
 
-### Userscript (`userscript/`)
+### OAuth usage poller (`internal/oauthusage`, in-process, opt-in)
 
-Runs in Tampermonkey/Violentmonkey on `claude.ai/*`. Reads visible quota numbers from the
-DOM and POSTs `/snapshot`. Fires on page load and on a debounced interval while the page
-remains open. Provides free recalibration whenever the user happens to visit the dashboard.
+Reads the account's session and weekly quota percentages, with exact reset times, from
+Anthropic's OAuth usage endpoint using the token Claude Code already stores, and records
+each reading as a quota snapshot. Off unless `oauth_usage.enabled` is set. Reading the
+endpoint does not consume quota or open a window, so it can run on a schedule. See
+`docs/data-sources.md`, Tier 2.
 
 ### Session log tailer (in-process, part of trayapp)
 
@@ -155,15 +155,13 @@ failure means that turn is lost. See the failure-modes table below.
 
 ### Snapshot recalibration
 
-1. User opens `https://claude.ai/settings/usage` in the host browser.
-2. Userscript reads the two structured usage bars Anthropic exposes
-   ("Current session" and "All models"; `role="progressbar"` historically,
-   `role="meter"` since July 2026 — see `docs/userscript.md`). Each has an
-   `aria-valuenow` attribute (0–100) and is attributed to its section by the
-   nearest preceding heading. Other rows (per-model sub-rows, routine runs,
-   extra usage) are intentionally ignored.
-3. Userscript POSTs `/snapshot` with `session_used` and/or `weekly_used`
-   percentages — see `docs/userscript.md`.
+1. On each tick (3 minutes by default) the OAuth usage poller fetches the
+   account's quota from Anthropic's OAuth usage endpoint, skipping the request
+   while Claude Code's stored token is expired.
+2. It maps the response's self-describing `limits[]` entries to the session,
+   weekly and Fable weekly percentages and their reset times.
+3. It records the reading through `Server.RecordSnapshot` — the same path a
+   client posting to `POST /snapshot` takes (payload in `docs/data-sources.md`).
 4. Trayapp inserts into `quota_snapshots` and uses the value to set or correct
    the `baseline_percent_used` for the current session and weekly windows.
 
@@ -192,7 +190,7 @@ failure means that turn is lost. See the failure-modes table below.
     Windows Firewall prompts once for the new listener.
   - **Narrowed: an explicit `http.bind` list of specific addresses** replaces
     the default. Then:
-    1. `127.0.0.1` is always bound, for local-only callers (the userscript via
+    1. `127.0.0.1` is always bound, for local-only callers (the dashboard in
        the host browser, manual `curl` from the host).
     2. The host's interfaces are enumerated and any matching well-known Docker /
        WSL ranges (`172.16.0.0/12`, `192.168.65.0/24`, `10.0.0.0/8`,
@@ -210,8 +208,8 @@ failure means that turn is lost. See the failure-modes table below.
   any handler. Reads are gated too: `/slack`, `/consumption`, and the dashboard
   expose usage data, not just `/log`.
   - The trust boundary is the local machine. Anything that can open a loopback
-    connection is already running here, which is why the userscript, the
-    dashboard, and host-side `curl` need no setup.
+    connection is already running here, which is why the dashboard and
+    host-side `curl` need no setup.
   - The decision is made from the TCP peer address, never from a header. A
     proxy that relays container traffic onto loopback (some Docker Desktop and
     WSL networking modes do) therefore makes those containers exempt; that is
@@ -274,17 +272,19 @@ failure means that turn is lost. See the failure-modes table below.
 |                                     | the host tailer covers the gap. If not, that turn is    |
 |                                     | lost; a future `/log` retry from the same hook would    |
 |                                     | succeed because dedup is by message ID.                 |
-| User never opens browser dashboard  | No snapshots. Derivation from passive logs continues.  |
-| Quota baseline becomes stale        | Snapshot age surfaced in dashboard status; user opens browser to refresh. |
+| No quota source running             | No snapshots. Derivation from passive logs continues.  |
+| Quota baseline becomes stale        | Snapshot age surfaced in dashboard status; the poller  |
+|                                     | resumes once Claude Code next runs and refreshes its   |
+|                                     | token (see `GET /api/oauth/status`).                   |
 | Session JSONL format changes        | Tailer logs parse errors loudly; passive data drops    |
-|                                     | until parser updated. Userscript snapshots still work. |
+|                                     | until parser updated. Quota snapshots still work.      |
 
 ## Why this shape
 
 - **Single host, single process, single file:** simplest possible deployment for one user.
 - **Passive primary, active fallback:** avoids the central trap that polling perturbs the
   quota.
-- **Clean HTTP boundary:** lets the CLI, userscript, and any future tunnel coexist.
+- **Clean HTTP boundary:** lets the CLI, any snapshot client, and any future tunnel coexist.
 - **Token, not accounts:** loopback callers need nothing, and everything else presents
   one bearer token (see the network section above). That is enough for a single-user
   host whose other callers are its own VMs and containers.

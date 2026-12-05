@@ -124,8 +124,9 @@ cleanly, and the folder count is small.
 
 The page needs the same rule for tree nodes that have no events of their
 own (the server never reports those), so `projecttree.js` carries a copy:
-`folderKey` / `makeResolver`. `userscript/test/projecttree.test.js` runs the
-Go package's test cases against it so the two copies can't drift silently.
+`folderKey` / `makeResolver`. `internal/dashboard/jstest/projecttree.test.js`
+runs the Go package's test cases against it so the two copies can't drift
+silently.
 
 Not built: assigning a subfolder back to "nobody" (an exclusion). The
 workaround is to give it its own project.
@@ -246,7 +247,7 @@ text box adds a project.
   JSON and never overwrites a value; the repair rewrites only unambiguous
   encodings, treats case variants as one folder, and is idempotent.
 - **Attribution** (`internal/folder/folder_test.go`, mirrored in
-  `userscript/test/projecttree.test.js`): longest prefix wins; segment
+  `internal/dashboard/jstest/projecttree.test.js`): longest prefix wins; segment
   boundary; drive-letter case-folding; POSIX case-sensitivity; mixed
   separators; drive and POSIX roots; encoded names exact-only.
 - **Store/API** (`internal/store/projects_test.go`,
@@ -258,9 +259,9 @@ text box adds a project.
   a boundary lands in the later bucket and one on the end bound is
   excluded; unequal (DST) buckets; daily buckets sum to the same range as one
   bucket; column order; Unassigned always present; boundary validation.
-- **Client** (`userscript/test/calendar.test.js`, `projecttree.test.js`,
-  `dashboard-pages.test.js`): `startOfWeek` is Sunday for every day of the
-  week; day boundaries across both US DST changes stay on local midnight;
+- **Client** (`internal/dashboard/jstest/calendar.test.js`,
+  `projecttree.test.js`, `dashboard-pages.test.js`): `startOfWeek` is
+  Sunday for every day of the week; day boundaries across both US DST changes stay on local midnight;
   the tree rolls up, merges case variants, collapses chains and resolves
   inheritance; the page loads the default 8-week report, switches to days
   and remembers it, shows a failed report request, and PUTs an assignment

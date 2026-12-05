@@ -293,8 +293,9 @@ true when there is no active session window. See
 ## OAuth usage polling
 
 `oauth_usage` reads the account's quota percentages straight from Anthropic's
-API using the access token Claude Code already stores, instead of waiting for
-the userscript to see the claude.ai usage page.
+API using the access token Claude Code already stores. It is the preferred
+quota source: the figures arrive as structured JSON with exact reset
+timestamps.
 
 ```yaml
 oauth_usage:
@@ -308,8 +309,9 @@ oauth_usage:
 **Off by default.** It makes scheduled requests to Anthropic's API, which is
 not behavior an existing install should acquire merely by upgrading.
 
-Enabling it does **not** disable the userscript. Both may run; their snapshots
-are tagged with different sources (`oauth` vs `userscript`) so the two can be
+It does not close `POST /snapshot`: any other client may keep posting. The
+poller's snapshots are tagged `source = "oauth"`, distinct from whatever label
+another client puts in its body's `source` field, so the streams can be
 compared rather than silently merged.
 
 `poll_interval_seconds` is floored at 30, and the floor is enforced only when
@@ -317,7 +319,9 @@ compared rather than silently merged.
 startup, since nothing polls. A value below the floor fails at load with the
 key named, rather than becoming a stream of requests at an undocumented
 endpoint. The 180-second default is deliberately unhurried: the figures move
-in whole percentage points.
+in whole percentage points. Keep it below `slack.baseline_max_age_seconds`
+(480 by default), or the slack baseline freshness gate fails for part of
+every interval.
 
 `credentials_path` empty means "resolve the standard location", which honors
 `CLAUDE_CONFIG_DIR` and otherwise uses `~/.claude/.credentials.json`. A literal
@@ -327,7 +331,7 @@ every poll, because Claude Code rewrites it when it rotates the token.
 The access token lives about 8 hours and is refreshed only when Claude Code
 itself runs, so a machine idle overnight sees this source report *temporarily
 unavailable* until the next session — not a parse error, and no restart needed
-to recover. See `docs/data-sources.md` "Tier 2b" for why the poller does not
+to recover. See `docs/data-sources.md` "Tier 2" for why the poller does not
 refresh the token itself.
 
 `refresh_with_claude: true` closes that gap by running `claude -p /usage`
@@ -382,7 +386,7 @@ trying either view. Any other value is rejected at startup.
 usage events it records to another trayapp's `POST /log`. The motivating
 case is a VM running Claude Code against the same Anthropic account as the
 host — without forwarding, the host's event stream under-counts relative to
-the quota percentages the userscript scrapes, because Anthropic bills both
+the account-scoped quota percentages, because Anthropic bills both
 against one account while only one machine records the tokens.
 
 ```yaml

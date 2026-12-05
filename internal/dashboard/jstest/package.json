@@ -1,0 +1,9 @@
+{
+  "name": "usage-dashboard-jstest",
+  "version": "0.0.0",
+  "private": true,
+  "description": "node:test suite for the dashboard's static JS (internal/dashboard/static).",
+  "scripts": {
+    "test": "node --test \"*.test.js\""
+  }
+}

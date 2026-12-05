@@ -3,9 +3,10 @@
 There are three tiers of Claude usage data. The grouping is by **whether they perturb
 the quota**, not by mechanism: any source that piggybacks on the user's normal activity
 is "passive" and shares Tier 1, regardless of whether it reaches the trayapp via file
-tailing or via a Stop-hook POST. Tier 2 actively reads the dashboard but only when the
-user is already there. Tier 3 actively scrapes on a schedule and is reserved for cases
-where the cheaper tiers fall short.
+tailing or via a Stop-hook POST. Tier 2 actively reads Anthropic's quota percentages,
+but through an endpoint that reports usage without consuming it. Tier 3 actively
+scrapes the usage page on a schedule and is reserved for cases where the cheaper tiers
+fall short.
 
 ## Tier 1 — Passive observation
 
@@ -129,78 +130,20 @@ The parser should:
 - Require only `usage.input_tokens` and `usage.output_tokens`. Everything else is bonus.
 - Surface parse-error rate in the dashboard as a health metric.
 
-## Tier 2 — Userscript snapshots
+## Tier 2 — OAuth usage endpoint (quota snapshots)
 
-**Status: secondary, used for baseline anchoring.**
-
-A Tampermonkey/Violentmonkey userscript on `claude.ai/*` reads the dashboard's displayed
-quota numbers and POSTs them to the local server. See `docs/userscript.md` for
-the implementation plan.
-
-The userscript performs **freshness-driven dedup** on the client side: a POST
-is emitted only when at least one meaningful-change signal has fired since
-the last successful send (percent moved, "Resets …" text changed, limbo
-appeared/disappeared, five minutes elapsed while a session window is active,
-or — in limbo — the "Last updated" age decreased).
-Identical-value re-observations are intentionally suppressed; a 60-second
-backstop catches missed observer events but is gated by the same dedup, so
-stable plateaus produce no extra rows. Every POST also carries a
-`continuous_with_prev` boolean (see `docs/userscript.md`) the server uses
-for write-time plateau compaction.
-
-### Pros
-
-- **Authoritative for baselines.** This is what Anthropic's UI shows, by definition.
-- **Trivial to install.** A single `.user.js` file, install via userscript manager.
-- **Free recalibration.** Fires whenever the user naturally visits the dashboard.
-
-### Cons / caveats
-
-- **Only fires when the page is open.** Cannot be relied on for a fixed cadence.
-- **DOM-dependent.** Anthropic can change the page layout at any time. The script must
-  fail soft — logging a parse error rather than corrupting the DB.
-- **No background acquisition.** If the user goes a week without opening the dashboard,
-  baselines drift and we depend entirely on Tier 1 plus the previous baseline.
-
-### When the userscript is the answer
-
-- First-time setup (need any baseline at all).
-- Recovering from a multi-day gap in passive data.
-- Cross-checking when the slack indicator looks suspicious.
-
-### Limbo signal: `session_active` / `weekly_active`
-
-When Anthropic's UI shows "Starts when a message is sent" instead of a
-"Resets …" hint on the Current session row, no 5-hour window is
-currently open. The same UI treatment applies independently to the
-weekly "All models" / "This week" row. The userscript detects each cue and reports
-it on the snapshot POST as `session_active: false` and/or
-`weekly_active: false`. For each field:
-
-- **Field absent** ⇒ unknown. The script could not positively decide,
-  so it does not include the key. The server records `NULL`.
-- **`<field>: false`** ⇒ positively-detected limbo. The script
-  matched the "Starts when a message is sent" hint on that row.
-- **`<field>: true`** is never sent by the userscript. Absence
-  already covers "the script saw a normal Resets hint"; the server
-  must not infer truth from omission.
-
-This three-valued convention lets downstream consumers distinguish "we
-have no information" from "we know there is no active window." Both
-fields are independent. See `docs/no-active-session.md` for what the
-trayapp does with each signal.
-
-## Tier 2b — OAuth usage endpoint
-
-**Status: implemented, opt-in (`oauth_usage.enabled`, default false).**
+**Status: implemented, opt-in (`oauth_usage.enabled`, default false). The
+preferred source of quota snapshots, used for baseline anchoring.**
 
 `GET https://api.anthropic.com/api/oauth/usage`, authenticated with the access
 token Claude Code already stores in `~/.claude/.credentials.json`. Returns the
 same account-scoped quota Anthropic renders on the usage page, as structured
 JSON. See `internal/oauthusage`.
 
-It shares Tier 2's job — anchoring baselines — but not its dependency on a
-browser tab being open, which is why it sits beside rather than above it.
+Tier 1 gives dollars per message but not the plan-limit percentage Anthropic
+displays; this tier supplies that percentage. The poller reads it on a fixed
+cadence (3 minutes by default) with no browser involved, and writes each
+reading as a `quota_snapshots` row tagged `source = "oauth"`.
 
 ### Why this is not Tier 0
 
@@ -211,15 +154,16 @@ utilization unchanged at 3% with no window opened. Nothing is inferred, no
 tokens are spent, and no window is created — so unlike Tier 0 it is admissible
 on a schedule.
 
-### What it gives that the DOM cannot
+### What it gives that scraping the usage page cannot
 
 - **`limits[]` is self-describing.** Each entry carries its own `kind`
   (`session`, `weekly_all`, `weekly_scoped`) and, for scoped rows,
-  `scope.model.display_name`. This replaces the userscript's entire
-  heading-prefix / row-label / positional-fallback apparatus. A newly-scoped
-  model arrives as another `weekly_scoped` entry instead of breaking the parse.
-- **Exact reset boundaries.** `resets_at` is RFC3339, so none of
-  `userscript/lib/resets.js` is needed — no weekday-name parsing, no
+  `scope.model.display_name`. Nothing has to be attributed by heading text,
+  row label or position, as a reader of the rendered page must. A
+  newly-scoped model arrives as another `weekly_scoped` entry instead of
+  breaking the parse.
+- **Exact reset boundaries.** `resets_at` is RFC3339, so there is no
+  "Resets …" hint to interpret — no weekday-name parsing, no
   nearest-occurrence heuristic, no relative-form arithmetic.
 - **No staleness.** Figures are current at request time, so there is no
   "Last updated: N minutes ago" delta to back-date by.
@@ -269,8 +213,8 @@ on a schedule.
   session row while session utilization climbed 3% → 7%, and only the
   highest-utilization row was `true`. Its meaning is unconfirmed, so it is **not**
   mapped to `session_active` / `weekly_active`. Those stay absent — "unknown"
-  under the tri-state convention — and the userscript remains the only authority
-  on limbo. Running both sources side by side is what will settle this.
+  under the tri-state convention (see "Limbo signal" below). Settling what the
+  field means needs a source that does report limbo to compare against.
 
 - **Undocumented endpoint.** The top-level response carries a couple of dozen
   keys under internal codenames (`tangelo`, `iguana_necktie`, `nimbus_quill`, …)
@@ -283,14 +227,6 @@ on a schedule.
   same token, including one with no User-Agent at all, returned identical
   payloads. The client sends its own honest User-Agent and does not impersonate
   Claude Code.
-
-### Relationship to Tier 2
-
-Enabling this does **not** disable the userscript. Both may run; their rows carry
-different `source` values (`oauth` vs `userscript`) and reach the database
-through the same `Server.RecordSnapshot` path, so validation, raw-JSON
-retention, metrics and window derivation cannot drift between them. They are
-never averaged — see "Cross-source reconciliation" below.
 
 ### Checking it works
 
@@ -324,12 +260,108 @@ seconds.
 `TestLiveEndpoint` in `internal/oauthusage` is the schema-drift canary; it is
 skipped unless `OAUTH_USAGE_LIVE=1`.
 
+### The snapshot payload: `POST /snapshot`
+
+The poller hands each reading to `Server.RecordSnapshot` in-process. Any other
+client can deliver the same kind of reading over HTTP — a manual `curl`, a
+scraper, or a future Tier 3 — and it takes the same path from there, so
+validation, raw-JSON retention, metrics and window derivation cannot drift
+between sources. The usual POST rules apply (`Content-Type: application/json`,
+a capped body, the access token from a non-loopback peer; see
+`docs/architecture.md`).
+
+```
+POST http://localhost:27812/snapshot
+Content-Type: application/json
+
+{
+  "observed_at": "2026-04-25T17:32:14Z",
+  "source": "manual",
+  "session_used": 6.0,
+  "session_window_ends": "2026-04-25T19:02:11Z",
+  "weekly_used": 23.0,
+  "weekly_window_ends": "2026-04-30T06:00:00Z",
+  "fable_weekly_used": 77.0,
+  "continuous_with_prev": true
+}
+```
+
+A stored snapshot is answered `200` with `{"id": <row id>}`.
+
+- **`observed_at`** (required, RFC3339) — when the client read the figures,
+  which may be earlier than when it posts them: a client that knows its
+  reading is already some minutes old should backdate it. A body without it
+  is rejected with `400` rather than stored as year 1, which would drop the
+  row out of every "latest" query and let a plateau slide rewrite the
+  previous row's timestamp to it. Values more than 24 hours old or more than
+  an hour ahead are also refused.
+- **`source`** — a free-form label stored as given. Write-time plateau
+  compaction is scoped per source (see `docs/data-model.md`), so distinct
+  clients should use distinct labels. The poller uses `oauth`.
+- **`session_used`, `weekly_used`** — the "Current session" and "All models"
+  weekly percentages, 0–100. Each is nullable: a client that read only one
+  sends only that one, and the server records what it was given.
+- **`session_window_ends`, `weekly_window_ends`** (optional, RFC3339) — when
+  each window resets. Omit a boundary the client does not know rather than
+  guess it. Values more than an hour in the past, or further ahead than the
+  window could last (6 hours for the session, 8 days for the week), are
+  refused with `400`, since the window engine treats these as the canonical
+  reset boundary. The engine mints a weekly window only from a
+  `weekly_window_ends` that is in the future; without one it declines to mint
+  and the dashboard renders a `[now, now+7d]` projection until a usable
+  boundary arrives.
+- **`fable_weekly_used`** (optional, 0–100) — the "Fable" weekly sub-row.
+  It has no `*_window_ends` companion: Anthropic reports the same reset for
+  it as for the weekly aggregate, so it borrows `weekly_window_ends`.
+- **`continuous_with_prev`** (optional boolean) — whether this reading
+  chains off the client's previous one. Only the client knows that, so it
+  decides; absent is stored as `NULL` and treated as a start. The poller's
+  rule (`internal/oauthusage/continuity.go`) breaks on more than 15 minutes of
+  silence, a falling session percent, or a session reset boundary moving by
+  more than an hour, and so speaks only to session continuity. See
+  `docs/data-model.md` for how the server uses the flag.
+- **`session_active`, `weekly_active`** (optional) — the limbo signal below.
+
+A client may suppress identical re-observations or post every reading; the
+server slides an identical continuation forward instead of inserting a
+duplicate, so either produces the same history.
+
+### Limbo signal: `session_active` / `weekly_active`
+
+When Anthropic's UI shows "Starts when a message is sent" instead of a
+"Resets …" hint on the Current session row, no 5-hour window is
+currently open. The same UI treatment applies independently to the
+weekly "All models" row. A client that detects either cue reports it as
+`session_active: false` and/or `weekly_active: false`. For each field:
+
+- **Field absent** ⇒ unknown. The client could not positively decide,
+  so it leaves the key out. The server records `NULL`.
+- **`<field>: false`** ⇒ positively-detected limbo on that row.
+- **`<field>: true`** is not sent. Absence already covers "a normal
+  reset hint was seen"; the server must not infer truth from omission.
+
+This three-valued convention lets downstream consumers distinguish "we
+have no information" from "we know there is no active window." Both
+fields are independent. The OAuth poller sends neither (see the
+`is_active` caveat above), so limbo rows in a database come from the former
+browser userscript. See `docs/no-active-session.md` for what the trayapp
+does with each signal.
+
+### Other snapshot sources
+
+Rows from different sources carry different `source` values and are never
+averaged — see "Cross-source reconciliation" below. Older databases also hold
+rows tagged `userscript`, written by a browser userscript that scraped the
+usage page until the OAuth poller replaced it; they remain valid history and are
+read like any other snapshot.
+
 ## Tier 3 — Headless browser scrape (deferred)
 
 **Status: not built. Escalation only.**
 
 Use Playwright (or similar) from the trayapp to drive a headless Chrome against
-`claude.ai`, log in via a stored profile, and read the same DOM the userscript reads.
+`claude.ai`, log in via a stored profile, and read the quota figures off the
+rendered usage page.
 
 ### Why deferred
 
@@ -343,8 +375,9 @@ Use Playwright (or similar) from the trayapp to drive a headless Chrome against
 ### When to escalate to Tier 3
 
 Only if Tier 1 + Tier 2 in practice produce baselines stale enough that the slack
-indicator becomes untrustworthy. This will probably not happen for a user who naturally
-checks the dashboard a few times a week.
+indicator becomes untrustworthy. Tier 2 runs on a schedule, so its gaps are the
+stretches when Claude Code's token has expired on an idle host — when there is little
+new usage for a baseline to miss.
 
 ## Tier 0 (rejected) — `clusage` polling
 

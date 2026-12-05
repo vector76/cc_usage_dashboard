@@ -2,8 +2,9 @@ package oauthusage
 
 import "time"
 
-// Thresholds mirroring userscript/lib/continuity.js, so a snapshot from
-// this source and one from the userscript agree on what counts as a break.
+// Thresholds carried over from the retired browser userscript's continuity
+// check, so rows from this source and historical rows from that one agree
+// on what counts as a break.
 const (
 	// wallClockGap is how long a silence may last before the next reading
 	// starts a fresh segment rather than chaining off the last one.
@@ -18,7 +19,7 @@ const (
 
 // decideContinuity reports whether cur can be linearly chained off prev.
 //
-// Scope limit, inherited deliberately from the userscript: this speaks
+// Scope limit, inherited deliberately from the retired userscript: this speaks
 // only to *session* continuity. A weekly reset usually lands while the
 // session percent sits at 0, so it cannot be seen from here; the renderer
 // breaks independently on a strict decrease in whichever series it plots.

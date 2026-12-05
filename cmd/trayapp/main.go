@@ -264,10 +264,9 @@ func main() {
 
 	// Optional OAuth usage polling: read the account's quota percentages
 	// straight from Anthropic's API using the token Claude Code already
-	// stores, instead of waiting for the userscript to see the claude.ai
-	// page. Off by default. Enabling it does not disable the userscript —
-	// both may run, and their rows carry different sources so the two can
-	// be compared rather than merged.
+	// stores. Off by default. Its rows carry source "oauth"; any other
+	// client posting to /snapshot keeps its own source, so the two can be
+	// compared rather than merged.
 	//
 	// Reading usage does not consume it, so unlike invoking Claude Code to
 	// fetch the same numbers this never opens a 5-hour window.
@@ -369,7 +368,7 @@ func main() {
 	// startup. The list combines every address a client could have dialed
 	// (the bound interfaces, or under a wildcard bind every interface's
 	// address) with the well-known names (localhost, 127.0.0.1,
-	// host.docker.internal) that the userscript and containers actually use.
+	// host.docker.internal) that local clients and containers actually use.
 	srv.SetAllowedHosts(netbind.HostAddrs(ifaces, bindAddrs), cfg.HTTP.Port)
 
 	serverErr := make(chan error, len(bindAddrs))

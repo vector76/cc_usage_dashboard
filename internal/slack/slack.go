@@ -232,7 +232,7 @@ func (c *Calculator) GetSlack() (*SlackResponse, error) {
 	// capacity the user is about to need.
 	//
 	// Fails OPEN whenever the sub-row is not being reported (nil FableWeekly):
-	// pre-July-2026 history, userscripts predating the extractor change,
+	// pre-July-2026 history, clients predating the extractor change,
 	// accounts whose page does not render the sub-row, and the day the page
 	// stops rendering it altogether must all behave as they did before this
 	// gate existed. There is no backfill for fable_weekly_used, so "absent"
@@ -316,8 +316,8 @@ func (c *Calculator) getActiveWindow(kind string) (*activeWindow, error) {
 // quota_snapshots directly. Two filters carry the semantics:
 //
 // `weekly_used IS NOT NULL` picks the newest row that actually parsed the weekly
-// section. The userscript takes all its bars from a single DOM scan and omits
-// what it did not find (see docs/userscript.md), so such a row reporting no
+// section. Sources report all their bars from a single reading and omit
+// what they did not find, so such a row reporting no
 // fable value is a positive statement that the sub-row was absent at that
 // instant — and it supersedes any earlier reading. Rows that never parsed the
 // weekly section say nothing either way and must not answer the question;
@@ -423,8 +423,8 @@ func (c *Calculator) combineSlackFractions(session, weekly *WindowMetrics) *floa
 // docs/slack-indicator.md: the gate passes iff a snapshot exists and is no
 // older than BaselineMaxAgeSeconds. Missing snapshot fails the gate.
 //
-// This gate is the sole defence against a stale snapshot: if the userscript
-// stops posting (page closed, tampermonkey down), release_recommended must
+// This gate is the sole defence against a stale snapshot: if the quota
+// source stops reporting (poller off, token expired), release_recommended must
 // flip to false within BaselineMaxAgeSeconds — otherwise queued work would
 // keep draining quota against a frozen percent_used.
 //

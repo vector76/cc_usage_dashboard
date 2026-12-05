@@ -159,7 +159,7 @@ func (e *Engine) ensureSessionWindow() error {
 		// the snapshot's authoritative end. ensureSessionWindow used to
 		// only consult snapshots at creation time, which left active
 		// windows stuck on whatever boundary they were born with even
-		// after the userscript started reporting Anthropic's actual
+		// after the snapshot source started reporting Anthropic's actual
 		// reset. We re-anchor when the snapshot end differs by more than
 		// the rounding tolerance below.
 		if window.EndsAt.After(now) {
@@ -177,7 +177,7 @@ func (e *Engine) ensureSessionWindow() error {
 			// reports nonzero usage, leave the window alone — Anthropic
 			// briefly flickers session_active=false while a session is
 			// opening. A limbo observation from before the window started
-			// (the userscript backdates observed_at) describes the gap
+			// (a page-scraping client backdates observed_at) describes the gap
 			// before this session, not the session itself; closing on it
 			// would write ends_at < started_at.
 			if active != nil && !*active && used != nil && *used == 0 &&
@@ -216,8 +216,8 @@ func (e *Engine) ensureSessionWindow() error {
 		return nil
 	}
 
-	// Prefer the snapshot's authoritative reset time ("Resets in N hr M min"
-	// parsed by the userscript). When no future snapshot boundary is
+	// Prefer the snapshot's authoritative reset time (session_window_ends).
+	// When no future snapshot boundary is
 	// available, fall back to usage-event evidence: open a window only if a
 	// usage_event exists that postdates the most recent closed session
 	// window's ends_at (or no closed session window exists at all). This
@@ -308,8 +308,8 @@ func (e *Engine) ensureWeeklyWindow() error {
 	// and re-mints — a loop that floods the windows table with zombie
 	// rows.
 	//
-	// When no usable boundary is available — userscript reports limbo
-	// (weekly_active=false), the DB is empty, an older userscript never
+	// When no usable boundary is available — the source reports limbo
+	// (weekly_active=false), the DB is empty, an older client never
 	// emitted weekly_window_ends, or a stale boundary lingers across a
 	// rollover — refuse to mint. The dashboard then synthesizes a
 	// hypothetical [now, now+7d] (see synthesizeHypotheticalWeekly), so
@@ -470,8 +470,8 @@ func (e *Engine) reanchorIfStale(windowID int64, currentEndsAt time.Time, kind s
 }
 
 // findSessionBoundary extracts the session reset time from the most recent
-// snapshot that supplied one. Userscript v0.3+ parses "Resets in N hr M min"
-// and sends it as session_window_ends; older snapshots may have NULL.
+// snapshot that supplied one, as session_window_ends; older snapshots may
+// have NULL.
 func (e *Engine) findSessionBoundary() (time.Time, error) {
 	var boundary time.Time
 	err := e.db.QueryRow(`

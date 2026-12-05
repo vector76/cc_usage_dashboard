@@ -251,7 +251,7 @@ func (s *Server) SetAllowedHosts(boundAddrs []string, port int) {
 		set[host] = struct{}{}
 		set[net.JoinHostPort(host, strconv.Itoa(port))] = struct{}{}
 	}
-	// Well-known names: the userscript and host CLI both use loopback;
+	// Well-known names: local clients and the host CLI use loopback;
 	// containers reach the host via host.docker.internal which Docker
 	// resolves to one of the bound interface IPs.
 	for _, h := range []string{"localhost", "127.0.0.1", "host.docker.internal"} {
@@ -277,8 +277,8 @@ func (s *Server) hostAllowed(host string) bool {
 // Content-Type media type must be application/json, and the body is
 // capped at maxBytes. The Content-Type check is the CSRF defence —
 // browsers cannot mount a "simple" cross-origin POST with this media
-// type, so any caller that passes is either same-origin, the userscript
-// (GM.xmlHttpRequest), or a non-browser client that explicitly opts in
+// type, so any caller that passes is either same-origin, a userscript
+// manager's GM.xmlHttpRequest, or a non-browser client that explicitly opts in
 // (the CLI sets it). Returns true when the request may proceed; on
 // rejection the response is already written.
 func requireJSONPOST(w http.ResponseWriter, r *http.Request, maxBytes int64) bool {

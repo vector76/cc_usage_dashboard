@@ -13,7 +13,7 @@
 // them as standalone dots.
 //
 // Why rule 2 exists. `continuous_with_prev` is decided client-side by
-// decideContinuity (userscript/lib/continuity.js), and the percent it
+// the snapshot source (internal/oauthusage/continuity.go), and the percent it
 // compares is the *session* percent — one flag, computed from one of the
 // several quotas the dashboard plots. A weekly reset (Anthropic dropping
 // weekly_used from ~40% back to 0 mid-window) therefore arrives with the

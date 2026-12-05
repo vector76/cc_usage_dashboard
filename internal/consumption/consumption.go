@@ -123,7 +123,7 @@ func (c *Calculator) aggregateEvents(res *Result, startTime, endTime time.Time) 
 
 // snapshot is one observation of a window's percent-used value, paired
 // with the persisted continuity flag. The flag is tri-state: an explicit
-// true / false from the userscript, or NULL on rows written before
+// true / false from the snapshot source, or NULL on rows written before
 // migration v5 added the column. NULL is retained as a separate state
 // because the session walker treats it as "unknown — fall back to the
 // migration-conservative behavior", while an explicit false carries
@@ -154,7 +154,7 @@ func nullBoolFromInt(n sql.NullInt64) *bool {
 // any missed tail is small.
 //
 // "Start" detection is per-kind, because the persisted
-// `continuous_with_prev` flag is decided by the userscript from
+// `continuous_with_prev` flag is decided by the snapshot source from
 // session-oriented signals (15-min wall-clock gap, session-percent
 // decrease, session_window_ends jump). Applying that flag to the weekly
 // walk would turn every session reset into a phantom weekly reset.
@@ -163,7 +163,7 @@ func nullBoolFromInt(n sql.NullInt64) *bool {
 //     as a start. An explicit `true` is a continuation. An explicit
 //     `false` is only treated as a start when there is positive numeric
 //     evidence of a reset (`curr.used < prev.used`); a `false` flag with
-//     no numeric drop is a benign idle gap (the userscript marks any
+//     no numeric drop is a benign idle gap (sources mark any
 //     >15-min wall-clock gap as `false`) and is treated as a
 //     continuation. This catches the common case of "user stepped away
 //     mid-session" without ignoring genuine resets.
@@ -171,7 +171,7 @@ func nullBoolFromInt(n sql.NullInt64) *bool {
 //     Weekly resets always drop weekly_used from ~high to ~0; the flag is
 //     ignored because none of its signals carry information about weekly
 //     window boundaries. This assumes weekly_used doesn't jitter downward
-//     between adjacent snapshots — the same stability the userscript's own
+//     between adjacent snapshots — the same stability the sources' own
 //     continuity check assumes about session_used.
 //
 // Anchor: the most recent snapshot at or before periodStart, if any.

@@ -64,10 +64,12 @@ rows on the host with no `~/.claude` mount.
 - `quota_snapshots` table.
 - `windows` table population: detect session window starts from first event after a gap,
   set baselines from the closest snapshot.
-- Userscript v1: read DOM, post snapshot, debounce.
+- A snapshot source. First a browser userscript that read the usage page; now the
+  OAuth usage poller (`internal/oauthusage`), which reads the same percentages from
+  Anthropic's API on a schedule.
 
-Exit criteria: opening claude.ai with the userscript installed creates `quota_snapshots`
-rows; `windows` rows correctly bracket recent activity.
+Exit criteria: with a snapshot source running, `quota_snapshots` rows appear;
+`windows` rows correctly bracket recent activity.
 
 ## Phase 4 — Dashboard
 
@@ -99,7 +101,6 @@ release decisions in synthetic and real tests.
 
 - Tray icon color states.
 - `install.ps1` for autostart (price table is embedded, no config bootstrap needed).
-- Userscript auto-update headers.
 - README updated with screenshots.
 
 Exit criteria: a fresh user can install in <10 minutes from the README alone.
@@ -136,7 +137,7 @@ Exit criteria: a fresh user can install in <10 minutes from the README alone.
   Anthropic changes rates, (d) per-project quota attribution without a
   published price. Tradeoff: needs enough snapshot density to be
   well-conditioned, and the regression has to be defended against the
-  userscript's integer-percent rounding (~1% resolution per snapshot —
+  integer-percent rounding of the reported figures (~1% resolution per snapshot —
   fine across many pairs, lossy on any single one).
 - **Local MCP server.** Expose the trayapp's signals (`get_slack`,
   `get_burn_rate`, `get_consumption`) as an MCP server bound to

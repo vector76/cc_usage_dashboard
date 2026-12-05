@@ -18,7 +18,7 @@ type OAuthStatusSource interface {
 //
 // It exists because the other signals cannot answer "is OAuth polling
 // working?": snapshots_received_total and the snapshot age count every
-// source, so a running userscript masks a broken poller.
+// source, so another client posting snapshots masks a broken poller.
 //
 // Times are UTC, and null until first set, never Go's zero time, which a caller
 // would read as a very old reading. last_success survives later failures,

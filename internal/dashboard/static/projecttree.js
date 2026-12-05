@@ -5,7 +5,7 @@
 // folderKey / makeResolver mirror internal/folder (Key, Resolver) so the page
 // can show which project an intermediate tree node — one with no events of
 // its own, which the server never reports on — would hand down to its
-// children. userscript/test/projecttree.test.js runs the Go package's cases
+// children. internal/dashboard/jstest/projecttree.test.js runs the Go package's cases
 // against this copy.
 
 function isWindowsPath(p) {

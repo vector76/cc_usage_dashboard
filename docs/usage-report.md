@@ -112,10 +112,10 @@ on the burn-down chart and another way in the report.
 
 Client-side, `VOLUME_FAMILY_ORDER` / `VOLUME_FAMILY_COLORS` live in
 `static/grouping.js` — shared by both pages rather than duplicated per
-page. `userscript/test/families.test.js` enforces three things that would
-otherwise drift silently: every ordered family has a colour, the JS family
-set matches what the Go classifier can return, and no page redeclares the
-constants locally.
+page. `internal/dashboard/jstest/families.test.js` enforces three things
+that would otherwise drift silently: every ordered family has a colour, the
+JS family set matches what the Go classifier can return, and no page
+redeclares the constants locally.
 
 ## Why its own page
 

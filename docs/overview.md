@@ -45,14 +45,14 @@ This project aims to:
    `continuous_with_prev` flag is not true, or the plotted percentage strictly
    decreased, which means the quota that curve tracks was reset between the two
    observations. The second rule exists because `continuous_with_prev` is decided
-   client-side from the *session* percent alone, so a weekly reset that lands while
-   the session bar is parked at 0 arrives with the flag still true — without it the
-   weekly curve draws a diagonal sweeping up to the right, implying a continuous
-   recovery of quota that never happened. Because the userscript also dedupes
-   identical observations on the client side, **gaps in the
-   burn-down chart now mean a genuine absence of observation** (the page was closed,
-   the userscript was uninstalled, the source was offline) rather than a missing
-   poll on a stable plateau.
+   by the snapshot source from the *session* percent alone, so a weekly reset that
+   lands while the session bar is parked at 0 arrives with the flag still true —
+   without it the weekly curve draws a diagonal sweeping up to the right, implying a
+   continuous recovery of quota that never happened. Because the server slides an
+   identical continuation forward instead of inserting a new row, a stable plateau
+   stays one unbroken line, so **gaps in the burn-down chart mean a genuine absence
+   of observation** (the poller was off, its token was stale, the source was
+   offline) rather than a missing poll on a stable plateau.
    The weekly chart carries a second, quieter curve for the per-model **Fable**
    sub-row, drawn in the same red the volume bars use for the fable family. It
    shares the weekly window's domain and reset boundary but gets no
@@ -91,8 +91,9 @@ This project aims to:
   state will start a new session window if one is not active, contaminating the very thing
   being measured. Therefore the primary data source must be passive.
 - **Browser snapshots are intermittent.** The dashboard page is only loaded when the user
-  chooses to load it. Any architecture that requires authoritative snapshots on a fixed
-  cadence is fragile.
+  chooses to load it, so an architecture that needs authoritative snapshots on a fixed
+  cadence cannot rely on the page. The OAuth usage poller reads the same figures from
+  Anthropic's API instead.
 
 ## Design principles
 
@@ -101,8 +102,8 @@ This project aims to:
   hooks) over actively polling.
 - **One process, one file on Windows.** A single Go `.exe` containing tray UI, HTTP server,
   SQLite DB, log tailer, and dashboard. Easy to autostart, easy to uninstall.
-- **Clean HTTP API.** The container CLI, the userscript, and a future Cloudflare tunnel
-  all speak the same JSON-over-HTTP protocol. No bespoke transports.
+- **Clean HTTP API.** The container CLI, any snapshot client, and a future Cloudflare
+  tunnel all speak the same JSON-over-HTTP protocol. No bespoke transports.
 - **Derived state, not stored state.** The session burn-down figure is *computed* from
   baseline snapshots plus passive usage logs. It is not stored as an authoritative number
   that must be kept in sync.
@@ -115,7 +116,8 @@ This project aims to:
   consumption widget (USD + percent-of-session + percent-of-weekly).
 - A `/slack` HTTP endpoint returns a numeric slack signal suitable for polling by an
   external queue.
-- Userscript posts a snapshot whenever the user loads the claude.ai dashboard.
+- Quota snapshots are recorded on a schedule by the OAuth usage poller (once
+  `oauth_usage.enabled` is set), without the user opening the claude.ai dashboard.
 
 Anything beyond this — headless scraping, a job runner, multi-machine sync — is explicitly
 deferred to v2+.

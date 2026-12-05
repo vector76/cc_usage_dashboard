@@ -7,8 +7,8 @@ to release low-priority work that is only worth running for free.
 ## Definition
 
 The signal is computed entirely in percent-of-quota units. Both inputs come
-from the userscript's snapshots — usage_events / cost_usd_equivalent does
-not enter the slack signal at all (the consumption report owns dollars).
+from quota snapshots — usage_events / cost_usd_equivalent does not enter
+the slack signal at all (the consumption report owns dollars).
 
 Let:
 
@@ -131,9 +131,9 @@ always shows the boundary the gate is enforcing.
    breakers which fail open for a different reason. Here it is a
    compatibility stance: `fable_weekly_used` has no backfill (see
    `docs/data-model.md`), so "absent" means "not observed" — pre-July-2026
-   history, userscripts predating the extractor change, accounts whose page
-   does not render the sub-row, and the day the page stops rendering it
-   altogether must all behave exactly as they did before this gate existed,
+   history, rows from clients that never reported the sub-row, accounts
+   that do not have it, and the day Anthropic stops reporting it altogether
+   must all behave exactly as they did before this gate existed,
    rather than deadlocking the queue on data that will not arrive.
 
    Which reading counts as "currently reported" is the subtle part — see
@@ -161,25 +161,25 @@ window kind — so the reading comes from `quota_snapshots` directly, under two
 filters.
 
 **The newest row that parsed the weekly section wins, and its fable column is
-taken at face value.** The userscript reads every bar in a single DOM scan and
-omits what it did not find (see `docs/userscript.md`), so a row carrying
+taken at face value.** A snapshot reports every row from a single read of
+the quota and omits what it did not find (the OAuth poller takes all rows
+from one API response; see `docs/data-sources.md`), so a row carrying
 `weekly_used` but no `fable_weekly_used` is a positive statement that the
 sub-row was absent at that instant — and it supersedes every earlier reading.
 Selecting the newest *non-null* fable value instead would let the last real
 reading gate for the remainder of the week after the row disappeared, which is
 exactly the case the fail-open stance exists to cover.
 
-Rows that never parsed the weekly section (`weekly_used` null — session bar
-only) are skipped: they say nothing either way about the sub-row, so letting one
+Rows with no weekly reading (`weekly_used` null — session figure only) are
+skipped: they say nothing either way about the sub-row, so letting one
 answer the question would open the gate on no evidence.
 
 **The window bounds are the second filter.** The sub-row resets with the weekly
 window, so a pre-window reading describes last week's quota and would otherwise
 pin the gate shut for the whole of the new week.
 
-A sub-row that is present but transiently unparsed — the weekly section
-rendering before the sub-row hydrates — therefore reads as absent for one
-observation. That fails open, the intended direction, and self-corrects on the
+A sub-row that exists but is missing from one reading therefore reads as
+absent for one observation. That fails open, the intended direction, and self-corrects on the
 next post rather than persisting.
 
 ## API
@@ -314,17 +314,16 @@ a content-free row is no evidence that `percent_used` is current). A
 clock stepped backward) also fails the gate. The server's write-time
 slide (see `docs/data-model.md`) refreshes `received_at`
 on every identical continuation as well as on net-new rows. Combined with
-the userscript's 60-second backstop and freshness-driven dedup (see
-`docs/userscript.md`), an active page that ticks its "Resets in …" text
-each minute keeps `received_at` well within the 8-minute window. A page
-that produces no meaningful change for longer than `baseline_max_age` —
-for example a deeply frozen limbo state with no fresh polls landing — is
-indistinguishable from "userscript stopped" by this gate alone, which is
-the conservative behaviour: the gate fails and `release_recommended`
-goes false.
+the OAuth poller's 3-minute default interval, a healthy source keeps
+`received_at` well within the 8-minute window even while the figures sit
+still. A source that posts nothing for longer than `baseline_max_age` is
+indistinguishable from a stopped one by this gate alone, which is the
+conservative behaviour: the gate fails and `release_recommended` goes
+false.
 
-This is the only thing keeping `release_recommended` honest when the
-userscript stops posting (page closed, tampermonkey down, browser killed).
+This is the only thing keeping `release_recommended` honest when the quota
+source stops posting (token stale with no Claude Code session to refresh
+it, network down, `oauth_usage` turned off).
 Without it, queued work would keep draining quota against a frozen
 `percent_used` snapshot. The threshold is deliberately tight because
 "believe the snapshot" is the entire premise of the slack signal.

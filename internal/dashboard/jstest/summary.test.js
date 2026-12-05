@@ -8,7 +8,7 @@ const {
     extrapolateAllowance,
     slackReleaseState,
     fmtAge,
-} = require('../../internal/dashboard/static/summary');
+} = require('../static/summary');
 
 // --- extrapolateAllowance -------------------------------------------------
 
@@ -43,7 +43,7 @@ test('returns null at or below the 10% floor', () => {
     assert.strictEqual(extrapolateAllowance(5, 10.0001) > 0, true);
 });
 
-// Percent comes from the userscript's scrape of Anthropic's gauges while
+// Percent comes from quota snapshots of Anthropic's gauges while
 // dollars come from usage_events. When only the former is flowing the
 // division would confidently report $0.00, so no-dollars is "no estimate".
 test('returns null when no dollars were recorded', () => {

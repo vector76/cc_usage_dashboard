@@ -11,7 +11,7 @@ import (
 // Snapshot is a completed reading, ready to be recorded.
 type Snapshot struct {
 	Reading
-	// ObservedAt is the time of the request. Unlike the userscript, which
+	// ObservedAt is the time of the request. Unlike a page scrape, which
 	// must back-date by the page's "Last updated: N minutes ago"
 	// indicator, this source reports current figures, so there is no
 	// staleness to subtract.

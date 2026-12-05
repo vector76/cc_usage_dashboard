@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const STATIC_DIR = path.join(__dirname, '..', '..', 'internal', 'dashboard', 'static');
+const STATIC_DIR = path.join(__dirname, '..', 'static');
 
 // --- fake DOM -------------------------------------------------------------
 
@@ -341,7 +341,7 @@ test('dashboard treats an HTTP error body as a failure, not as empty data', asyn
     await flush();
 
     assert.doesNotMatch(page.byId('snapshot-line').textContent, /none yet/,
-        'a 500 is reported as "the userscript never delivered a snapshot"');
+        'a 500 is reported as "no snapshot was ever delivered"');
     const note = page.byId('stale-note');
     assert.ok(note, 'index.html has no #stale-note element');
     assert.strictEqual(note.hidden, false);

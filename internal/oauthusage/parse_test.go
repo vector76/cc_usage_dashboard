@@ -158,8 +158,8 @@ func TestParseRejectsMalformedJSON(t *testing.T) {
 // climbed 3% -> 7%, and only the highest-utilization row (weekly_all) was
 // true. Its actual meaning is unconfirmed, so it must not be wired to the
 // session_active / weekly_active limbo signal, whose tri-state convention
-// already encodes "absent = unknown". The userscript remains the authority
-// on limbo until the field's semantics are pinned down against a live page.
+// already encodes "absent = unknown". Limbo stays unreported by this source
+// until the field's semantics are pinned down against a live page.
 func TestParseDoesNotInferActivityFromIsActive(t *testing.T) {
 	got, err := Parse(readFixture(t, "usage_response.json"))
 	if err != nil {

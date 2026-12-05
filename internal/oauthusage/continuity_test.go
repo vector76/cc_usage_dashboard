@@ -8,9 +8,9 @@ import (
 func pct(v float64) *float64    { return &v }
 func at(t time.Time) *time.Time { return &t }
 
-// TestDecideContinuity mirrors the rules the userscript applies
-// (userscript/lib/continuity.js, decideContinuity) so both sources agree on
-// what a discontinuity is. The server uses the flag for write-time plateau
+// TestDecideContinuity pins the rules the retired browser userscript applied
+// (its decideContinuity), so new rows and historical rows agree on what a
+// discontinuity is. The server uses the flag for write-time plateau
 // compaction and the dashboard uses it to decide where to break the
 // burn-down polyline.
 func TestDecideContinuity(t *testing.T) {

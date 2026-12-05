@@ -33,7 +33,7 @@ func (s *Server) SetAuth(c TokenChecker) {
 //
 // Loopback peers are exempt: anything that can open a loopback connection is
 // already running on this machine, which is the trust boundary the app has
-// always had, and it keeps the userscript and dashboard working with no
+// always had, and it keeps local clients and the dashboard working with no
 // setup. Every other peer — VMs, LAN hosts, and Docker/WSL adapters alike —
 // must present the token.
 func (s *Server) authorized(r *http.Request) bool {

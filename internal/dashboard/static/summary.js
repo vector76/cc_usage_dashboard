@@ -14,7 +14,7 @@
 // The dashboard knows two things about any period: how many dollars of usage
 // it contains (summed from usage_events) and how much of the session /
 // weekly percent gauge was burned over the same span (walked from the
-// userscript's snapshots). Neither alone says what a window is worth, but
+// quota snapshots). Neither alone says what a window is worth, but
 // together they do — if $20 moved the session gauge 50%, a whole session
 // window is worth about $40.
 //
@@ -42,7 +42,7 @@ function extrapolateAllowance(consumedUsd, pct) {
     if (typeof consumedUsd !== 'number' || !isFinite(consumedUsd)) return null;
     if (typeof pct !== 'number' || !isFinite(pct)) return null;
     // No dollars means no measurement. This is a real state, not just a
-    // defensive check: the percent gauges come from the userscript while the
+    // defensive check: the percent gauges come from quota snapshots while the
     // dollars come from usage_events, so a half-configured install can report
     // percent movement with nothing spent. Dividing anyway would print a
     // confident $0.00 allowance.

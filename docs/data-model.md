@@ -1,8 +1,8 @@
 # Data model
 
 A single SQLite database file owned by the trayapp. WAL mode for crash-safety. Single
-writer (the trayapp); the dashboard, CLI, and userscript all reach the DB only through
-the HTTP API.
+writer (the trayapp); the dashboard, CLI, and any snapshot client all reach the DB only
+through the HTTP API.
 
 ## Tables
 
@@ -111,15 +111,16 @@ duplicates, so the cost is bandwidth.
 
 ### `quota_snapshots`
 
-One row per authoritative read of the quota state from the dashboard (via userscript or,
-later, headless scrape).
+One row per authoritative read of the quota state, from the OAuth usage poller or any
+client posting to `POST /snapshot` (payload in `docs/data-sources.md`).
 
 | Column                | Type         | Notes                                          |
 |-----------------------|--------------|------------------------------------------------|
 | id                    | INTEGER PK   |                                                |
 | observed_at           | TIMESTAMP    | When the snapshot was read by the source.      |
 | received_at           | TIMESTAMP    | When the trayapp received the POST.            |
-| source                | TEXT         | `userscript` \| `headless` \| `manual`.        |
+| source                | TEXT         | Free-form label, e.g. `oauth` (the poller) or  |
+|                       |              | `userscript` (older rows; see below).          |
 | session_used          | REAL         | "Current session" % used (0–100). Nullable.    |
 | session_window_ends   | TIMESTAMP    | When the current 5-hour session resets.        |
 | weekly_used           | REAL         | "All models" weekly % used (0–100). Nullable.  |
@@ -140,9 +141,9 @@ later, headless scrape).
 - `0` (false) — the source positively detected "no active window"
   limbo (Anthropic's UI shows "Starts when a message is sent" instead
   of a "Resets in …" hint on the corresponding row).
-- `1` (true) — reserved. The userscript never asserts true; absence
-  encodes "unknown" instead. Other ingestion sources may set 1
-  explicitly if they have a positive signal.
+- `1` (true) — reserved. Clients do not assert true; absence encodes
+  "unknown" instead. A source with a genuine positive signal could set
+  1 explicitly.
 
 The window engine consumes these columns to refuse minting phantom
 windows. For `session_active` it also early-closes an active window
@@ -161,11 +162,11 @@ row ("All models") plus per-model sub-rows; this column holds the "Fable"
 sub-row's percentage.
 
 - `NULL` — the source did not report the row. This covers every row
-  written before July 2026, any row from a userscript predating the
-  extractor change, and any account whose page does not render the
-  sub-row. There is **no backfill**: the value was never observed, so the
-  dashboard simply draws no fable curve over that history rather than a
-  false flat line at 0.
+  written before July 2026, any row from a client that never sent the
+  field, and any account that has no such sub-row. There is **no
+  backfill**: the value was never observed, so the dashboard simply
+  draws no fable curve over that history rather than a false flat line
+  at 0.
 
 Deliberately **not** a separate window kind, and deliberately without a
 `fable_window_ends` companion. The page reports the same reset hint on
@@ -177,10 +178,10 @@ informational.
 
 `continuous_with_prev` is a tri-state column added by migration v5
 (`add_quota_snapshots_continuous_with_prev`) as a nullable `INTEGER`,
-mirroring the `session_active` shape. It records whether the snapshot
-the userscript posted is observed to be continuous with the previous
-snapshot the same source had in hand (e.g. same active session window,
-no gap that suggests a fresh page load or refresh).
+mirroring the `session_active` shape. It records whether the client
+observed this snapshot to be continuous with the previous one the same
+source had in hand (e.g. same active session window, no gap that
+suggests a restart or a fresh page load).
 
 - `NULL` — the source did not report the field. Treated as
   "start"/"unknown" by downstream consumers; do not infer continuity.
@@ -200,10 +201,10 @@ engine will not assume continuity it cannot prove.
 to the most recent row from the same `source`, the existing row's
 `observed_at` and `received_at` are slid forward in place instead of
 inserting a duplicate. The slide is suppressed when the prior row is itself an
-explicit start (`continuous_with_prev = 0`), so a fresh page load
+explicit start (`continuous_with_prev = 0`), so a client's fresh start
 always anchors a new row. The slide only moves forward: an arrival whose
-`observed_at` is older than the latest row's (a second tab posting a
-back-dated observation) is inserted as its own row rather than dragging
+`observed_at` is older than the latest row's (a second instance of the
+same client posting a back-dated observation) is inserted as its own row rather than dragging
 the latest row back in time.
 
 The audit-trail rules:
@@ -218,19 +219,25 @@ The audit-trail rules:
   `last_snapshot_age_seconds` on `GET /api/dashboard/state`: it is now
   computed off the latest `received_at`, which is refreshed by either
   a brand-new row OR an in-place slide of an identical continuation.
-  Because the userscript dedupes identical observations on the client
-  side (see `docs/userscript.md`) and the server slides any duplicates
-  that do arrive, the value reflects **time since the last
-  meaningful-change observation**, not userscript liveness. A long
-  value means "the page has been frozen" or "the userscript is not
-  running" — those are no longer distinguishable from this field
-  alone. UIs that need a pure liveness signal must use a different
-  source (e.g. process metrics).
+  What it measures therefore depends on the client. For a source that
+  posts every reading, as the OAuth poller does, it is time since the
+  last reading. For a client that suppresses identical observations
+  before posting — as the former browser userscript did — it is **time
+  since the last meaningful-change observation**, and a long value
+  cannot distinguish "nothing changed" from "the client stopped". UIs
+  that need a pure liveness signal for the poller should use
+  `GET /api/oauth/status`.
 - `raw_json` is preserved as the original payload's audit artifact;
   it is not overwritten across slides.
 
 The slide is scoped to a single `source` so unrelated ingestion
-paths (userscript vs. headless) cannot collapse onto each other.
+paths (e.g. the poller and a manual client) cannot collapse onto each
+other.
+
+Rows tagged `source = "userscript"` were written by a browser userscript
+that scraped the claude.ai usage page until the OAuth poller replaced it.
+They are kept and read like any other snapshot; in practice they are the
+only rows that carry `session_active` / `weekly_active` limbo values.
 
 ### `windows`
 
@@ -433,7 +440,7 @@ the WAL. On a 400 MB database the first start after upgrading takes some seconds
 longer and needs free disk space about the size of the database. A failed
 `VACUUM` is logged and startup continues: the data is correct, only larger.
 
-`quota_snapshots.raw_json` is the userscript's or OAuth poller's small payload,
+`quota_snapshots.raw_json` is a snapshot client's or the OAuth poller's small payload,
 not a transcript line, and is not trimmed.
 
 ## Retention

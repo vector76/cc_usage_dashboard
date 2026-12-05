@@ -226,7 +226,7 @@ function renderSlackRelease(s) {
   t.appendChild(span(d.text, d.style));
 }
 
-// renderSnapshotLine reports when the userscript last delivered an allowance
+// renderSnapshotLine reports when the quota source last delivered an allowance
 // reading. Both halves derive from the server's clock — the age is
 // last_snapshot_age_seconds and the absolute stamp is the server's `now`
 // minus that age — so a skewed client clock shifts neither. The stamp says
@@ -553,7 +553,7 @@ function renderBurnDown(svgID, win, opts) {
   }
 
   // Second curve: the per-model "Fable" weekly sub-row, present only on the
-  // weekly chart and only once the userscript has observed it (the backend
+  // weekly chart and only once the quota source has reported it (the backend
   // omits fable_series entirely otherwise, so history from before the row
   // existed stays blank rather than flat-lining at 0).
   //
