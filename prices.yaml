@@ -68,6 +68,15 @@ models:
     cache_creation_1h_rate_usd_per_m: 20.00
     cache_read_rate_usd_per_m: 1.00
 
+  # ---- Opus 5.6: successor to Opus 5.5 at the same rates, including the
+  # 0.05x cache reads ($0.20/MTok). ----
+  claude-opus-5-6:
+    input_rate_usd_per_m: 4.00
+    output_rate_usd_per_m: 20.00
+    cache_creation_rate_usd_per_m: 5.00
+    cache_creation_1h_rate_usd_per_m: 8.00
+    cache_read_rate_usd_per_m: 0.20
+
   # ---- Opus 5.5: successor to Opus 5, launched below it at $4/$20. Cache
   # reads are billed at 0.05x input ($0.20/MTok) rather than the standard
   # 0.1x, less than half of Opus 5's $0.50. Fast mode bills at $8/$40 (2x),

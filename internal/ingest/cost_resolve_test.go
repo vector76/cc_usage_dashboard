@@ -50,6 +50,7 @@ func TestEmbeddedPriceTableParses(t *testing.T) {
 	}{
 		{"claude-fable-5-2", 8.00, 40.00},
 		{"claude-mythos-5-2", 8.00, 40.00},
+		{"claude-opus-5-6", 4.00, 20.00},
 		{"claude-opus-5-5", 4.00, 20.00},
 		{"claude-opus-4-8", 5.00, 25.00},
 		{"claude-sonnet-4-6", 3.00, 15.00},
