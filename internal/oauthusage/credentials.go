@@ -75,10 +75,10 @@ func ResolveCredentialsPath(override string) string {
 // rewrites the file when it rotates the token, and a cached copy goes
 // stale within the day.
 //
-// A missing file or an empty token yields ErrCredentialStale, the same
-// state an expired token produces — in every case the source simply
-// cannot produce a reading right now, and the distinction does not change
-// what the dashboard should show. Errors never quote the file's contents.
+// A missing file or an empty token yields ErrCredentialStale, like an
+// expired token, and additionally ErrSignedOut: an expired token recovers
+// when Claude Code next runs, but these need the user to sign in, and the
+// dashboard has to say so. Errors never quote the file's contents.
 //
 // A read that fails or does not decode is retried a few times before it is
 // reported: a poll that lands while Claude Code is rewriting the file (or,
@@ -101,7 +101,7 @@ func LoadCredential(path string) (*Credential, error) {
 	}
 
 	if f.ClaudeAIOAuth.AccessToken == "" {
-		return nil, fmt.Errorf("%w: no access token in %s", ErrCredentialStale, path)
+		return nil, fmt.Errorf("%w: %w: no access token in %s", ErrCredentialStale, ErrSignedOut, path)
 	}
 
 	cred := &Credential{AccessToken: f.ClaudeAIOAuth.AccessToken, SubscriptionType: f.ClaudeAIOAuth.SubscriptionType}
@@ -124,7 +124,7 @@ func readCredentialsFile(path string) (credentialsFile, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return f, fmt.Errorf("%w: no credentials file at %s", ErrCredentialStale, path)
+			return f, fmt.Errorf("%w: %w: no credentials file at %s", ErrCredentialStale, ErrSignedOut, path)
 		}
 		// os.ReadFile's error text is a path and a syscall message, not
 		// file contents, so it is safe to wrap.

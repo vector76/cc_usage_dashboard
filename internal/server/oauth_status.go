@@ -28,6 +28,7 @@ type OAuthStatusResponse struct {
 	Enabled         bool       `json:"enabled"`
 	Available       bool       `json:"available"`
 	CredentialStale bool       `json:"credential_stale"`
+	SignInRequired  bool       `json:"sign_in_required"`
 	LastAttempt     *time.Time `json:"last_attempt"`
 	LastSuccess     *time.Time `json:"last_success"`
 	LastError       string     `json:"last_error"`
@@ -47,6 +48,9 @@ type OAuthStatusResponse struct {
 // concurrent calls are not supported.
 func (s *Server) SetOAuthStatus(src OAuthStatusSource) {
 	s.oauthStatus = src
+	if s.dashboardHandler != nil {
+		s.dashboardHandler.SetSignInRequired(func() bool { return src.Status().SignInRequired })
+	}
 }
 
 // SetEnterprise supplies the predicate that switches the dashboard into
@@ -67,6 +71,7 @@ func (s *Server) handleOAuthStatus(w http.ResponseWriter, r *http.Request) {
 			Enabled:         true,
 			Available:       st.Available,
 			CredentialStale: st.CredentialStale,
+			SignInRequired:  st.SignInRequired,
 			LastAttempt:     timeOrNil(st.LastAttempt),
 			LastSuccess:     timeOrNil(st.LastSuccess),
 			LastError:       st.LastError,

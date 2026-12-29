@@ -61,6 +61,7 @@
     <h2>Burn-down</h2>
     <span class="slack-flag" id="slack-flag">Slack release: <span id="slack-release" class="muted">—</span></span>
     <span class="stale-note" id="stale-note" role="status" hidden></span>
+    <span class="stale-note" id="allowance-note" role="status" hidden></span>
   </div>
   <div class="chart-block">
     <h3 id="h-session">Session window (last 15h, current window in rightmost third)</h3>
@@ -224,6 +225,15 @@ function renderSlackRelease(s) {
   t.className = "";
   const d = SLACK_RELEASE_DISPLAY[slackReleaseState(s)] || SLACK_RELEASE_DISPLAY.unknown;
   t.appendChild(span(d.text, d.style));
+}
+
+// renderAllowanceNote shows allowanceNote() (summary.js): the quota source has
+// stopped, and what to do about it when that is known.
+function renderAllowanceNote(s) {
+  const el = document.getElementById("allowance-note");
+  const text = allowanceNote(s);
+  el.textContent = text || "";
+  el.hidden = text == null;
 }
 
 // renderSnapshotLine reports when the quota source last delivered an allowance
@@ -503,15 +513,18 @@ function renderBurnDown(svgID, win, opts) {
     const latest = series[series.length - 1];
     const lt = new Date(latest.observed_at).getTime();
     const lx = sx(lt);
+    const dotColor = opts.stale ? "#888" : "#06c";
     const remaining = 100 - latest.percent_used;
     const ly = syPct(remaining);
-    svg.appendChild(el("circle", { cx: lx, cy: ly, r: "3", fill: "#06c" }));
+    svg.appendChild(el("circle", { cx: lx, cy: ly, r: "3", fill: dotColor }));
 
     // Flip the label below the dot when it would clip the chart top.
     const labelAbove = ly - PCT_TOP >= 14;
     const labelY = labelAbove ? ly - 8 : ly + 14;
     const baseLabel = fmt(remaining) + "%";
-    if (lt >= start && lt < end) {
+    // A stale reading keeps its place in the history, but gets no pace
+    // verdict: that would read as where usage stands now.
+    if (lt >= start && lt < end && !opts.stale) {
       // Two tspans so the delta gets its own color without painting the
       // base remaining number red/green.
       const delta = remaining - paceRemainingAt(lt);
@@ -528,9 +541,15 @@ function renderBurnDown(svgID, win, opts) {
       svg.appendChild(t);
     } else {
       svg.appendChild(el("text", {
-        x: lx, y: labelY, "font-size": "10", fill: "#06c", "text-anchor": "middle"
+        x: lx, y: labelY, "font-size": "10", fill: dotColor, "text-anchor": "middle"
       }, baseLabel));
     }
+  } else if (opts.stale && !hypothetical && !rolling) {
+    // The baseline is the last reading carried forward, however old. Drawn
+    // as a line up to now it would claim usage that nobody has measured.
+    svg.appendChild(el("text", {
+      x: (sx(start) + sx(end)) / 2, y: (PCT_TOP + PCT_BOTTOM) / 2, "text-anchor": "middle", fill: "#888"
+    }, "No current reading"));
   } else if (win.baseline_percent_used != null && !hypothetical) {
     // No snapshots in the domain — flat segment at the baseline value
     // across the current window only.
@@ -574,14 +593,15 @@ function renderBurnDown(svgID, win, opts) {
     const latest = fableSeries[fableSeries.length - 1];
     const lx = sx(new Date(latest.observed_at).getTime());
     const ly = syPct(100 - latest.percent_used);
-    svg.appendChild(el("circle", { cx: lx, cy: ly, r: "2.5", fill: FABLE_COLOR }));
+    const dotColor = opts.stale ? "#888" : FABLE_COLOR;
+    svg.appendChild(el("circle", { cx: lx, cy: ly, r: "2.5", fill: dotColor }));
     // Label below the dot by default — the primary curve labels above its
     // own dot, so the two stay legible when the lines happen to cross.
     // Flip up only when below would fall out of the panel.
     const below = ly + 14 <= PCT_BOTTOM;
     svg.appendChild(el("text", {
       x: lx, y: below ? ly + 14 : ly - 8,
-      "font-size": "10", fill: FABLE_COLOR, "text-anchor": "middle"
+      "font-size": "10", fill: dotColor, "text-anchor": "middle"
     }, fmt(100 - latest.percent_used) + "%"));
 
     // Two curves in one panel need a key. Drawn only when the second curve
@@ -803,6 +823,10 @@ function estimateMetric(label, consumedUsd, pct) {
 // accounts have no session or weekly allowance, so the percentage and
 // full-allowance figures have nothing to be a percentage of.
 let enterpriseMode = false;
+// allowanceStale mirrors state.allowance_stale the same way. The percent
+// gauges stop moving when readings stop while the dollars keep counting, so
+// a percentage for the period would be too low and an estimate too high.
+let allowanceStale = false;
 
 function renderConsumption(d) {
   const line = clear(document.getElementById("consumed-line"));
@@ -815,6 +839,9 @@ function renderConsumption(d) {
   const pctText = (p) => (p == null ? "—" : fmt(p, 0) + "%");
   line.appendChild(metric("Consumed", "$" + fmt(usd)));
   if (enterpriseMode) return;
+  if (allowanceStale) {
+    d = Object.assign({}, d, { consumed_session_pct: null, consumed_weekly_pct: null });
+  }
   line.appendChild(metric("Session", pctText(d.consumed_session_pct)));
   line.appendChild(metric("Weekly", pctText(d.consumed_weekly_pct)));
   est.appendChild(estimateMetric("Est. full session allowance", usd, d.consumed_session_pct));
@@ -1120,7 +1147,9 @@ async function refreshState() {
   try {
     renderStale(null);
     renderEnterpriseChrome(s.enterprise === true);
+    allowanceStale = s.allowance_stale === true;
     renderSlackRelease(s);
+    renderAllowanceNote(s);
     renderSnapshotLine(s);
     // Slack zones come from the server (state.slack_profiles), which
     // reports the exact boundaries the headroom gates evaluate — either
@@ -1133,9 +1162,11 @@ async function refreshState() {
     // visible for context.
     renderBurnDown("chart-session", s.session, {
       lookbackMs: 10 * 3600 * 1000,
+      stale: allowanceStale,
       slackProfile: profiles.session || [[0, 98], [52, 98], [100, 50]],
     });
     renderBurnDown("chart-weekly", s.weekly, {
+      stale: allowanceStale,
       slackProfile: profiles.weekly || [[0, 80], [30, 80], [100, 10]],
     });
     renderVolumeLegend(presentFamilies([s.session, s.weekly]));

@@ -35,6 +35,13 @@ var (
 	// broke, go fix it".
 	ErrCredentialStale = errors.New("oauth credential is not usable")
 
+	// ErrSignedOut is the subset of ErrCredentialStale that does not
+	// self-heal: the file holds no token at all, so there is nothing for
+	// Claude Code to refresh and the user has to sign in again. Claude Code
+	// blanks the tokens when a sign-in reaches its time limit. Always
+	// wrapped together with ErrCredentialStale.
+	ErrSignedOut = errors.New("no Claude Code sign-in")
+
 	// ErrNoUsableLimits means the response parsed as JSON but carried
 	// neither a session nor a weekly-aggregate row. That is a genuine
 	// schema break worth surfacing, unlike a merely absent optional

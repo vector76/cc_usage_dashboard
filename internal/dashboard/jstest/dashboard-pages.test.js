@@ -798,3 +798,49 @@ test('projects chart axis labels are exact at every gridline', () => {
         assert.strictEqual(page.ctx.fmtUSDShort(v), want, `fmtUSDShort(${v})`);
     }
 });
+
+// --- stale allowance --------------------------------------------------------
+
+// A server that answers but whose quota source has stopped: the old
+// percentages must not be drawn or quoted as if they were current.
+test('dashboard stops presenting stale allowance percentages as current', async () => {
+    let stale = true;
+    const state = () => {
+        const s = goodState();
+        s.weekly.series[0].percent_used = 0;
+        if (stale) {
+            s.allowance_stale = true;
+            s.sign_in_required = true;
+            s.slack_release_recommended = false;
+            s.last_snapshot_age_seconds = 46 * 3600;
+            s.session.series = [];
+            s.session.baseline_percent_used = 0;
+        }
+        return s;
+    };
+    const page = loadPage('index.html', dashboardRoutes({
+        '/api/dashboard/state': () => jsonResponse(state()),
+        '/consumption': () => jsonResponse(consumption('24h', 20)),
+    }));
+    await flush();
+
+    const note = page.byId('allowance-note');
+    assert.strictEqual(note.hidden, false);
+    assert.match(note.textContent, /claude auth login/);
+    assert.strictEqual(page.byId('slack-release').textContent, '—');
+
+    const session = page.byId('chart-session').textContent;
+    assert.match(session, /No current reading/);
+    assert.doesNotMatch(session, /100\.00%/, 'flat line drawn from an old baseline');
+
+    assert.doesNotMatch(page.byId('consumed-line').textContent, /50%|20%/);
+    assert.match(page.byId('consumed-line').textContent, /\$20\.00/);
+    assert.doesNotMatch(page.byId('estimate-line').textContent, /\$/);
+
+    stale = false;
+    page.timers.tick();
+    await flush();
+    assert.strictEqual(note.hidden, true);
+    assert.match(page.byId('chart-session').textContent, /90\.00%/);
+    assert.match(page.byId('consumed-line').textContent, /50%/);
+});

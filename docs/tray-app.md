@@ -79,7 +79,7 @@ Provide both via a small `install.ps1` script that the user runs once.
   parse errors, slack queries). Useful even without a Prometheus server: it's a quick
   status dump for debugging.
 - `GET /api/oauth/status` — the OAuth usage poller's own health (`enabled`,
-  `available`, `credential_stale`, `last_attempt`, `last_success`,
+  `available`, `credential_stale`, `sign_in_required`, `last_attempt`, `last_success`,
   `last_error`). The snapshot counter and snapshot age mix every source, so
   this is the only way to tell whether OAuth polling works while another
   snapshot client is also posting. See docs/data-sources.md "Checking it works".

@@ -157,6 +157,7 @@ func TestGetSlack_CustomProfileDrivesHeadroomGate(t *testing.T) {
 
 		now := time.Now().UTC()
 		insertWindow(t, s.DB(), "session", now.Add(-150*time.Minute), now.Add(150*time.Minute), 30.0, "snapshot:1")
+		insertSnapshot(t, s, now.Add(-time.Minute), fptr(30), nil, nil)
 
 		resp, err := c.GetSlack()
 		if err != nil {

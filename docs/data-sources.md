@@ -196,6 +196,16 @@ on a schedule.
   `claude setup-token` remains the escalation if uninterrupted coverage is
   ever needed.
 
+- **The sign-in itself also ends.** When it reaches its time limit Claude Code
+  keeps the credentials file but blanks the tokens (and records
+  `loginEnded: "time_limit"`). Unlike an expired token this does not self-heal:
+  there is nothing left to refresh, so `refresh_with_claude` cannot help, and
+  the user has to run `claude auth login`. The desktop app can go on working
+  meanwhile, since it does not depend on this file. The poller treats an empty
+  token or a missing file as this case (`ErrSignedOut`), logs its own warning
+  even if the expired token was already reported, and sets `sign_in_required`.
+  Polling continues, so readings resume at the next interval after signing in.
+
 - **A 401 is not a broken source.** Both observed conditions ("token has
   expired", "token is invalid") return 401 with
   `error.type == "authentication_error"`. The poller reports these as
@@ -235,6 +245,7 @@ shared snapshot counters, which cannot tell the sources apart:
 
 ```json
 {"enabled": true, "available": true, "credential_stale": false,
+ "sign_in_required": false,
  "last_attempt": "2026-09-24T14:00:00Z", "last_success": "2026-09-24T14:00:00Z",
  "last_error": "",
  "refresh_enabled": true, "refresh_armed": true,
@@ -247,6 +258,8 @@ shared snapshot counters, which cannot tell the sources apart:
 - `credential_stale: true` is the routine, self-healing case above: the token
   is waiting for Claude Code to refresh it. `available: false` without it is
   the case that needs attention, and `last_error` says why.
+- `sign_in_required: true` narrows that to the case that does not self-heal:
+  no token is left, and someone has to run `claude auth login`.
 - `last_attempt` and `last_success` are `null` until first set. `last_success`
   is kept through later failures, so the gap between the two is how long the
   source has been down.

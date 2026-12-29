@@ -698,6 +698,7 @@ func TestHeadroomGate_NegativePercentUsedFails(t *testing.T) {
 
 	now := time.Now().UTC()
 	insertWindow(t, s.DB(), "session", now.Add(-1*time.Hour), now.Add(4*time.Hour), -1.0, "snapshot:1")
+	insertSnapshot(t, s, now.Add(-time.Minute), fptr(5), nil, nil)
 
 	resp, err := c.GetSlack()
 	if err != nil {
@@ -729,5 +730,45 @@ func TestRecordSample_UsesNewestOpenSessionWindow(t *testing.T) {
 	}
 	if gotWindowID != wantID {
 		t.Errorf("window_id: got %d, want %d", gotWindowID, wantID)
+	}
+}
+
+// Once the last reading has aged out it no longer says what is used now, so
+// everything derived from it reads as unknown instead of as current surplus.
+func TestStaleBaselineReportsNoPercentages(t *testing.T) {
+	c, s := newCalc(t)
+	defer s.Close()
+
+	now := time.Now().UTC()
+	insertWindow(t, s.DB(), "session", now.Add(-1*time.Hour), now.Add(4*time.Hour), 0, "snapshot:1")
+	insertWindow(t, s.DB(), "weekly", now.Add(-96*time.Hour), now.Add(72*time.Hour), 0, "snapshot:1")
+	zero := 0.0
+	insertSnapshot(t, s, now.Add(-46*time.Hour), &zero, &zero, &zero)
+
+	resp, err := c.GetSlack()
+	if err != nil {
+		t.Fatalf("GetSlack: %v", err)
+	}
+	for name, m := range map[string]*WindowMetrics{
+		"session": resp.Session, "weekly": resp.Weekly, "fable_weekly": resp.FableWeekly,
+	} {
+		if m == nil {
+			t.Errorf("%s: window block must still be reported", name)
+			continue
+		}
+		if m.PercentUsed != nil || m.SlackFraction != nil {
+			t.Errorf("%s: percent_used/slack_fraction = %v/%v, want nil", name, m.PercentUsed, m.SlackFraction)
+		}
+		if m.PercentExpected <= 0 {
+			t.Errorf("%s: percent_expected depends only on time and must survive", name)
+		}
+	}
+	if resp.SlackCombinedFraction != nil || resp.TimeToSlackReleaseSeconds != nil {
+		t.Error("combined fraction and time to release must be nil")
+	}
+	for _, g := range []string{"session_headroom", "weekly_headroom", "fable_headroom", "baseline_freshness"} {
+		if resp.Gates[g] {
+			t.Errorf("gate %s must fail on a stale baseline", g)
+		}
 	}
 }

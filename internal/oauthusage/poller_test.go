@@ -1,13 +1,17 @@
 package oauthusage
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -387,5 +391,68 @@ func TestPollOnceNonEnterprisePlanStillFetches(t *testing.T) {
 	}
 	if n := atomic.LoadInt64(h.requests); n != 1 {
 		t.Errorf("team plan made %d requests, want 1", n)
+	}
+}
+
+// signedOutBody is what Claude Code leaves on disk when a sign-in reaches its
+// time limit: the block stays, the tokens are blanked.
+const signedOutBody = `{"claudeAiOauth":{"accessToken":"","refreshToken":"","expiresAt":0,"subscriptionType":"max","loginEnded":"time_limit"}}`
+
+// An ended sign-in never self-heals, unlike an expired token, so the status
+// must tell them apart -- and drop the flag once the user has signed in.
+func TestStatusSignInRequired(t *testing.T) {
+	now := time.Date(2026, 12, 27, 22, 43, 0, 0, time.UTC)
+	h := newPollerHarness(t, func() time.Time { return now })
+
+	check := func(label string, want bool) {
+		t.Helper()
+		if got := h.poller.Status().SignInRequired; got != want {
+			t.Errorf("%s: SignInRequired = %v, want %v", label, got, want)
+		}
+	}
+
+	_ = h.poller.PollOnce(context.Background())
+	check("missing file", true)
+
+	h.writeToken(t, "tok-expired", now.Add(-time.Hour))
+	_ = h.poller.PollOnce(context.Background())
+	check("expired token", false)
+
+	if err := os.WriteFile(h.credPath, []byte(signedOutBody), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := h.poller.PollOnce(context.Background())
+	if !errors.Is(err, ErrSignedOut) || !errors.Is(err, ErrCredentialStale) {
+		t.Errorf("signed out: err = %v, want both ErrSignedOut and ErrCredentialStale", err)
+	}
+	check("signed out", true)
+
+	h.writeToken(t, "tok-new", now.Add(8*time.Hour))
+	if err := h.poller.PollOnce(context.Background()); err != nil {
+		t.Fatalf("poll after sign-in: %v", err)
+	}
+	check("signed in again", false)
+}
+
+// An expired token that turns out to be an ended sign-in is new information
+// that needs the user, so the once-only stale warning must not swallow it.
+func TestSignedOutIsLoggedAfterStale(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	defer slog.SetDefault(old)
+
+	p := NewPoller(PollerConfig{Interval: time.Minute})
+	stale := wrapStale(errors.New("expired"))
+	signedOut := fmt.Errorf("%w: %w", ErrCredentialStale, ErrSignedOut)
+	for _, err := range []error{stale, stale, signedOut, signedOut} {
+		p.logPollError(err)
+	}
+
+	if n := strings.Count(buf.String(), "level=WARN"); n != 2 {
+		t.Errorf("logged %d warnings, want 2 (one per condition):\n%s", n, buf.String())
+	}
+	if n := strings.Count(buf.String(), "claude auth login"); n != 1 {
+		t.Errorf("sign-in instruction logged %d times, want 1:\n%s", n, buf.String())
 	}
 }

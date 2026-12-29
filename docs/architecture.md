@@ -275,7 +275,8 @@ failure means that turn is lost. See the failure-modes table below.
 | No quota source running             | No snapshots. Derivation from passive logs continues.  |
 | Quota baseline becomes stale        | Snapshot age surfaced in dashboard status; the poller  |
 |                                     | resumes once Claude Code next runs and refreshes its   |
-|                                     | token (see `GET /api/oauth/status`).                   |
+|                                     | token (see `GET /api/oauth/status`). If the sign-in    |
+|                                     | ended, the page says to run `claude auth login`.       |
 | Session JSONL format changes        | Tailer logs parse errors loudly; passive data drops    |
 |                                     | until parser updated. Quota snapshots still work.      |
 

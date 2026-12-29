@@ -45,10 +45,11 @@ type SlackResponse struct {
 // the fraction of the *full* quota currently held in surplus relative to
 // uniform pace. Positive = under pace; negative = over pace.
 //
-// PercentUsed and SlackFraction are nil when the window has no baseline:
-// the windows engine seeds a new window from the latest snapshot at or
-// before its start, so this means no snapshot has been recorded at all —
-// we don't synthesize an "assumed 0% used" value.
+// PercentUsed and SlackFraction are nil when there is no current reading:
+// either no snapshot has been recorded at all, or the newest one has aged
+// past BaselineMaxAgeSeconds. The windows engine keeps seeding new windows
+// from the last snapshot however old it is, so without the age check a
+// stopped quota source would go on reporting its final reading as today's.
 // Consumers (the headroom gates, dashboards) should treat nil as
 // "couldn't measure" and fail safe rather than infer.
 //
@@ -163,6 +164,22 @@ func (c *Calculator) GetSlack() (*SlackResponse, error) {
 		return nil, fmt.Errorf("failed to get weekly window: %w", err)
 	}
 
+	// A stale reading is dropped before anything is computed from it, so the
+	// percentages, the fractions, the wait and the gates all agree that
+	// usage is currently unknown.
+	freshOk, err := c.baselineFreshnessOk(now)
+	if err != nil {
+		return nil, err
+	}
+	if !freshOk {
+		if sessionWindow != nil {
+			sessionWindow.baselineTotal = nil
+		}
+		if weeklyWindow != nil {
+			weeklyWindow.baselineTotal = nil
+		}
+	}
+
 	resp := &SlackResponse{
 		Now:    now,
 		Paused: paused,
@@ -194,6 +211,9 @@ func (c *Calculator) GetSlack() (*SlackResponse, error) {
 		if fableUsed != nil {
 			fableWindow := *weeklyWindow
 			fableWindow.baselineTotal = fableUsed
+			if !freshOk {
+				fableWindow.baselineTotal = nil
+			}
 			fableMetrics, err := c.computeMetrics(&fableWindow, c.config.WeeklyProfile, now)
 			if err != nil {
 				return nil, fmt.Errorf("failed to compute fable metrics: %w", err)
@@ -241,11 +261,6 @@ func (c *Calculator) GetSlack() (*SlackResponse, error) {
 	// getFableWeeklyUsed).
 	fableHeadroomOk := resp.FableWeekly == nil ||
 		profilePasses(c.config.WeeklyProfile, resp.FableWeekly)
-
-	freshOk, err := c.baselineFreshnessOk(now)
-	if err != nil {
-		return nil, err
-	}
 
 	resp.Gates["session_headroom"] = sessionHeadroomOk
 	resp.Gates["weekly_headroom"] = weeklyHeadroomOk
@@ -364,8 +379,8 @@ func (c *Calculator) getFableWeeklyUsed(w *activeWindow) (*float64, error) {
 //	percent_expected   = 100 * progress(t)              # uniform pace to 100% by t1
 //	slack_fraction     = (percent_expected - percent_used) / 100   # in [-1, +1]
 //
-// percent_used and slack_fraction are nil when no in-window snapshot has
-// been recorded yet — we fail safe rather than assume 0% used.
+// percent_used and slack_fraction are nil when the window has no current
+// reading (see WindowMetrics) — we fail safe rather than assume 0% used.
 func (c *Calculator) computeMetrics(w *activeWindow, profile Profile, now time.Time) (*WindowMetrics, error) {
 	m := &WindowMetrics{
 		WindowStart: w.startedAt,

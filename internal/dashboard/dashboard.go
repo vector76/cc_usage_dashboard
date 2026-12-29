@@ -112,7 +112,15 @@ type State struct {
 	Session                *WindowState `json:"session"`
 	Weekly                 *WindowState `json:"weekly"`
 	LastSnapshotAgeSeconds *float64     `json:"last_snapshot_age_seconds"`
-	ParseErrors24h         int64        `json:"parse_errors_24h"`
+	// AllowanceStale is true when there is a last snapshot but it is too old
+	// for the slack gate's baseline_freshness check. Session and Weekly still
+	// carry the old readings as history; the page must not present them as
+	// current.
+	AllowanceStale bool `json:"allowance_stale"`
+	// SignInRequired is true when the quota source is down until the user
+	// signs in to Claude Code again.
+	SignInRequired bool  `json:"sign_in_required"`
+	ParseErrors24h int64 `json:"parse_errors_24h"`
 	Paused                 bool         `json:"paused"`
 	// SessionActive is true when the windows table has a real open
 	// session row. The windows table is the single source of truth —
@@ -159,6 +167,8 @@ type Handler struct {
 	now        func() time.Time
 	// enterprise reports whether to show rolling windows; nil means no.
 	enterprise func() bool
+	// signInRequired reports State.SignInRequired; nil means no.
+	signInRequired func() bool
 	// cache, when set, serves /api/dashboard/state (see SetCache).
 	cache *respcache.Cache
 	// loc phases the rolling bar grid to the local clock; nil means time.Local.
@@ -225,6 +235,11 @@ func (h *Handler) SetNow(fn func() time.Time) {
 // enterprise mode (see WindowState.Rolling).
 func (h *Handler) SetEnterprise(fn func() bool) {
 	h.enterprise = fn
+}
+
+// SetSignInRequired supplies the predicate behind State.SignInRequired.
+func (h *Handler) SetSignInRequired(fn func() bool) {
+	h.signInRequired = fn
 }
 
 // Register attaches dashboard routes to the given mux.
@@ -361,6 +376,7 @@ func (h *Handler) computeState() (*State, error) {
 	state.ParseErrors24h = count
 
 	state.Paused = h.slackCalc.IsPaused()
+	state.SignInRequired = h.signInRequired != nil && h.signInRequired()
 
 	sessionProfile, weeklyProfile := h.slackCalc.Profiles()
 	state.SlackProfiles = SlackProfiles{
@@ -375,6 +391,7 @@ func (h *Handler) computeState() (*State, error) {
 	} else {
 		v := slackResp.ReleaseRecommended
 		state.SlackReleaseRecommended = &v
+		state.AllowanceStale = state.LastSnapshotAgeSeconds != nil && !slackResp.Gates["baseline_freshness"]
 	}
 
 	return state, nil

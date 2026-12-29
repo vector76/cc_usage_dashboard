@@ -202,3 +202,53 @@ func TestHandleOAuthStatus_NoRefreshYet(t *testing.T) {
 func TestPollerSatisfiesOAuthStatusSource(t *testing.T) {
 	var _ OAuthStatusSource = (*oauthusage.Poller)(nil)
 }
+
+func TestHandleOAuthStatus_SignInRequired(t *testing.T) {
+	srv := newOAuthStatusServer(t)
+	srv.SetOAuthStatus(fakeOAuthStatus{oauthusage.Status{CredentialStale: true, SignInRequired: true}})
+
+	_, body := getOAuthStatus(t, srv)
+	if body["sign_in_required"] != true {
+		t.Errorf("sign_in_required = %v, want true", body["sign_in_required"])
+	}
+}
+
+// The dashboard state says whether its percentages are still current and
+// whether signing in is what would fix them.
+func TestDashboardStateAllowanceStale(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		age       time.Duration
+		signIn    bool
+		wantStale bool
+	}{
+		{"fresh", time.Minute, false, false},
+		{"stale", 46 * time.Hour, false, true},
+		{"stale and signed out", 46 * time.Hour, true, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, st := createTestServer(t)
+			defer st.Close()
+			srv.SetOAuthStatus(fakeOAuthStatus{oauthusage.Status{SignInRequired: tt.signIn}})
+			at := time.Now().UTC().Add(-tt.age)
+			used := 0.0
+			if _, err := st.InsertQuotaSnapshot(at, at, "oauth", &used, nil, &used, nil,
+				nil, nil, nil, "{}"); err != nil {
+				t.Fatal(err)
+			}
+
+			w := httptest.NewRecorder()
+			srv.ServeHTTP(w, httptest.NewRequest("GET", "/api/dashboard/state", nil))
+			var body map[string]any
+			if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if body["allowance_stale"] != tt.wantStale {
+				t.Errorf("allowance_stale = %v, want %v", body["allowance_stale"], tt.wantStale)
+			}
+			if body["sign_in_required"] != tt.signIn {
+				t.Errorf("sign_in_required = %v, want %v", body["sign_in_required"], tt.signIn)
+			}
+		})
+	}
+}

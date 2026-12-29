@@ -65,8 +65,29 @@ function extrapolateAllowance(consumedUsd, pct) {
 function slackReleaseState(s) {
     if (!s) return 'unknown';
     if (s.paused) return 'paused';
+    // The gates fail on an old reading, but that "no" is not a finding that
+    // there is no slack: nobody knows until readings resume.
+    if (s.allowance_stale) return 'unknown';
     if (s.slack_release_recommended == null) return 'unknown';
     return s.slack_release_recommended ? 'yes' : 'no';
+}
+
+// --- Allowance note -------------------------------------------------------
+
+// allowanceNote is the warning shown beside the Burn-down heading when the
+// quota source has stopped, or null when there is nothing to say. An ended
+// sign-in is reported straight away, before the last reading has aged out,
+// because it will not fix itself. Enterprise accounts have no allowance.
+function allowanceNote(s) {
+    if (!s || s.enterprise) return null;
+    if (s.sign_in_required) {
+        return 'Claude Code needs you to sign in again: run "claude auth login". ' +
+            'No new allowance readings until then.';
+    }
+    if (s.allowance_stale) {
+        return 'Allowance readings have stopped; the last ones are not current.';
+    }
+    return null;
 }
 
 // --- Age formatting -------------------------------------------------------
@@ -92,6 +113,7 @@ if (typeof module !== 'undefined') {
         extrapolateAllowance,
         MIN_PCT_FOR_ESTIMATE,
         slackReleaseState,
+        allowanceNote,
         fmtAge,
     };
 }

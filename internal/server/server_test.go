@@ -22,6 +22,7 @@ func createTestServer(t *testing.T) (*Server, *store.Store) {
 	cfg.HTTP.Port = 0 // Use any available port
 	cfg.Database.Path = ":memory:"
 	cfg.Pricing.TablePath = ""
+	cfg.Slack.BaselineMaxAgeSeconds = 480 // the config default
 
 	// New() provisions the windows engine alongside other dependencies.
 	// Tests don't call SetAllowedHosts, so the Host check stays disabled

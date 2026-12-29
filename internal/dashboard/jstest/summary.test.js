@@ -8,6 +8,7 @@ const {
     extrapolateAllowance,
     slackReleaseState,
     fmtAge,
+    allowanceNote,
 } = require('../static/summary');
 
 // --- extrapolateAllowance -------------------------------------------------
@@ -111,4 +112,33 @@ test('rounds to whole seconds before choosing units', () => {
 // is clock skew, not time travel.
 test('clamps a negative age to zero', () => {
     assert.strictEqual(fmtAge(-5), '0 s');
+});
+
+// --- stale allowance ------------------------------------------------------
+
+test('slackReleaseState is unknown when the allowance reading is stale', () => {
+    assert.strictEqual(slackReleaseState({ allowance_stale: true, slack_release_recommended: false }), 'unknown');
+    assert.strictEqual(slackReleaseState({ paused: true, allowance_stale: true }), 'paused');
+});
+
+test('allowanceNote is silent while readings are current', () => {
+    assert.strictEqual(allowanceNote({ allowance_stale: false, sign_in_required: false }), null);
+    assert.strictEqual(allowanceNote(null), null);
+});
+
+test('allowanceNote names the fix when signing in is needed', () => {
+    const note = allowanceNote({ allowance_stale: true, sign_in_required: true });
+    assert.match(note, /claude auth login/);
+    // Shown at once, not only after the last reading has aged out.
+    assert.match(allowanceNote({ allowance_stale: false, sign_in_required: true }), /claude auth login/);
+});
+
+test('allowanceNote reports stale readings without blaming the sign-in', () => {
+    const note = allowanceNote({ allowance_stale: true, sign_in_required: false });
+    assert.match(note, /not current/i);
+    assert.doesNotMatch(note, /login/);
+});
+
+test('allowanceNote does not apply to enterprise accounts', () => {
+    assert.strictEqual(allowanceNote({ enterprise: true, allowance_stale: true, sign_in_required: true }), null);
 });

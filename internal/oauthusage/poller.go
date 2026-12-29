@@ -32,9 +32,13 @@ type Status struct {
 	// The first is routine on an idle host and self-heals; only the
 	// second deserves a user's attention.
 	CredentialStale bool
-	LastAttempt     time.Time
-	LastSuccess     time.Time
-	LastError       string
+	// SignInRequired narrows CredentialStale to the case that does not
+	// self-heal: there is no token left to refresh (ErrSignedOut), so the
+	// source stays down until the user signs in to Claude Code.
+	SignInRequired bool
+	LastAttempt    time.Time
+	LastSuccess    time.Time
+	LastError      string
 
 	// RefreshEnabled is true when a RefreshFunc is configured.
 	RefreshEnabled bool
@@ -93,6 +97,9 @@ type Poller struct {
 	// writing the same warning every interval. Set when the condition is
 	// first reported, cleared on recovery.
 	staleLogged bool
+	// signedOutLogged does the same for ErrSignedOut, separately, so a token
+	// that expires and then turns out to be signed out is reported again.
+	signedOutLogged bool
 	// refreshArmed is what stops a refresh that does not help from being
 	// run again at every interval: see Status.RefreshArmed.
 	refreshArmed bool
@@ -254,12 +261,22 @@ func (p *Poller) setRefreshError(msg string) {
 // about once per interval while still reporting it the first time.
 func (p *Poller) logPollError(err error) {
 	if errors.Is(err, ErrCredentialStale) {
+		signedOut := errors.Is(err, ErrSignedOut)
 		p.mu.Lock()
 		alreadyLogged := p.staleLogged
+		if signedOut {
+			alreadyLogged = p.signedOutLogged
+			p.signedOutLogged = true
+		}
 		p.staleLogged = true
 		p.mu.Unlock()
 		if alreadyLogged {
 			slog.Debug("oauth usage still unavailable", "err", err)
+			return
+		}
+		if signedOut {
+			slog.Warn("oauth usage unavailable: sign in to Claude Code again (run: claude auth login)",
+				"err", err, "credentials_path", p.credPath)
 			return
 		}
 		slog.Warn("oauth usage unavailable: credential needs a refresh from Claude Code",
@@ -300,6 +317,7 @@ func (p *Poller) PollOnce(ctx context.Context) error {
 		p.mu.Lock()
 		p.status.Available = false
 		p.status.CredentialStale = false
+		p.status.SignInRequired = false
 		p.status.LastError = ""
 		p.mu.Unlock()
 		return nil
@@ -341,10 +359,12 @@ func (p *Poller) PollOnce(ctx context.Context) error {
 	p.prevAt = now
 	p.status.Available = true
 	p.status.CredentialStale = false
+	p.status.SignInRequired = false
 	p.status.LastSuccess = now
 	p.status.LastError = ""
 	wasStale := p.staleLogged
 	p.staleLogged = false
+	p.signedOutLogged = false
 	p.refreshArmed = true
 	p.mu.Unlock()
 
@@ -359,6 +379,7 @@ func (p *Poller) recordFailure(err error) {
 	defer p.mu.Unlock()
 	p.status.Available = false
 	p.status.CredentialStale = errors.Is(err, ErrCredentialStale)
+	p.status.SignInRequired = errors.Is(err, ErrSignedOut)
 	p.status.LastError = err.Error()
 }
 

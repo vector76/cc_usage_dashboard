@@ -345,6 +345,8 @@ executable; empty means `claude` on `PATH`. The rules:
   at every interval. The source waits until the token recovers some other way,
   typically the user's next Claude Code session, and the *next* time it goes
   stale it gets one more try.
+- **It cannot renew an ended sign-in.** When the sign-in reaches its time limit
+  the dashboard asks for `claude auth login`; see `docs/data-sources.md`.
 - **Only a stale credential triggers it**: an expired token, a 401, or a
   missing credentials file or token. A server error or network failure does
   not, and does not spend the attempt.

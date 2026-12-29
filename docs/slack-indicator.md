@@ -33,9 +33,10 @@ Boundaries:
 - **Before window starts** (`t < t0`): session windows only begin on first
   use; weekly is anchored from snapshots. A new window's `percent_used` is
   seeded from the latest snapshot at or before its start (the windows
-  engine's `findBaseline`) and refined by in-window snapshots; only when no
-  snapshot exists at all are `percent_used` and `slack_fraction` null, and
-  then the headroom gate fails (no measurement = don't release). A
+  engine's `findBaseline`) and refined by in-window snapshots. When no
+  snapshot exists, or the newest is older than `baseline_max_age`,
+  `percent_used` and `slack_fraction` are null and
+  the headroom gate fails (no measurement = don't release). A
   `percent_used` outside [0, 100] fails the headroom gate the same way.
 - **After window ends** (`t > t1`) but before the windows engine rolls the
   row over (its 30 s tick): `progress=1`, `percent_expected=100`, and the
@@ -234,9 +235,10 @@ Response:
 
 `release_recommended` is true iff every gate passes. The queue can also read
 the raw fractions and apply its own logic. `percent_used` and `slack_fraction`
-are null only when no snapshot has ever been recorded for that window kind
-(a new window is seeded from the latest earlier snapshot); in that state the
-corresponding headroom gate fails.
+are null when there is no current reading: no snapshot has been recorded, or
+the `baseline_freshness` gate is failing. In that state the headroom gates of
+the windows that are present fail too, and `slack_combined_fraction` and
+`time_to_slack_release` are null.
 
 `allowed_pace` is the dashboard's green curve at the current instant,
 converted to the same percent-used units as `percent_used` and
@@ -327,6 +329,13 @@ it, network down, `oauth_usage` turned off).
 Without it, queued work would keep draining quota against a frozen
 `percent_used` snapshot. The threshold is deliberately tight because
 "believe the snapshot" is the entire premise of the slack signal.
+
+A failing freshness gate also nulls `percent_used` and `slack_fraction`. The
+windows engine seeds each new window from the last snapshot however old it is,
+so a source that stopped days ago would otherwise leave `/slack` quoting its
+final reading as current usage, and a large `slack_fraction` with it, to any
+consumer that reads the numbers without checking the gate. The old values remain
+in `quota_snapshots`.
 
 ## Why uniform burn for `E(t)`
 

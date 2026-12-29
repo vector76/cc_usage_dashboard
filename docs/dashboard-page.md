@@ -88,6 +88,21 @@ Anything further ahead is sent as a negative age, which the gate treats as
 stale, and the line says the snapshot is in the future and that the PC
 clock may have changed, rather than showing it as "just now".
 
+When that gate fails the state carries `allowance_stale: true`, and the page
+stops presenting the last percentages as current:
+
+- a note on the Burn-down heading says readings have stopped. With
+  `sign_in_required: true` it says to run `claude auth login` instead, and
+  appears at once rather than after the last reading has aged out
+  (`allowanceNote` in `static/summary.js`);
+- the slack flag drops to `—`, since the gates' "no" only means nobody knows;
+- the charts keep the old curve as history, with the last point greyed and no
+  pace delta. A window with no readings of its own says "No current reading"
+  rather than drawing the carried-forward baseline as a flat line up to now;
+- the Consumption percentages show `—` and the allowance estimates
+  "insufficient data": dollars keep accumulating while the gauges do not, so
+  percentages would be too low and estimates too high.
+
 Because the age is server-supplied, it freezes when the server stops
 answering. So a failed state poll — no response, a timeout
 (`FETCH_TIMEOUT_MS`), a non-2xx status, or an `{"error": ...}` body — is
@@ -121,7 +136,7 @@ live in two require-able modules that the page loads as plain scripts and
 
 - `static/grouping.js` — polyline splitting, family order and colours.
 - `static/summary.js` — allowance extrapolation, the slack-release state
-  machine, age formatting.
+  machine, the stale-allowance note, age formatting.
 
 The inline fetch and poll logic of this page and `/report` — failure
 handling, superseded responses, the in-flight guard — is exercised by

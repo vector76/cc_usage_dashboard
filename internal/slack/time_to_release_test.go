@@ -245,6 +245,7 @@ func TestGetSlack_TimeToSlackReleaseZeroWhenAvailable(t *testing.T) {
 	now := time.Now().UTC()
 	insertWindow(t, s.DB(), "session", now.Add(-1*time.Hour), now.Add(4*time.Hour), 5.0, "snapshot:1")
 	insertWindow(t, s.DB(), "weekly", now.Add(-20*time.Hour), now.Add(80*time.Hour), 5.0, "snapshot:1")
+	insertSnapshot(t, s, now.Add(-time.Minute), fptr(5), nil, nil)
 
 	resp, err := c.GetSlack()
 	if err != nil {
@@ -284,6 +285,7 @@ func TestGetSlack_TimeToSlackReleaseNullWhenUnmeasured(t *testing.T) {
 		t.Fatalf("insert window: %v", err)
 	}
 	insertWindow(t, s.DB(), "weekly", now.Add(-20*time.Hour), now.Add(80*time.Hour), 5.0, "snapshot:1")
+	insertSnapshot(t, s, now.Add(-time.Minute), fptr(5), nil, nil)
 
 	resp, err := c.GetSlack()
 	if err != nil {
@@ -316,6 +318,7 @@ func TestGetSlack_TimeToSlackReleaseJSON(t *testing.T) {
 
 	now := time.Now().UTC()
 	insertWindow(t, s.DB(), "session", now.Add(-1*time.Hour), now.Add(4*time.Hour), 30.0, "snapshot:1")
+	insertSnapshot(t, s, now.Add(-time.Minute), fptr(30), nil, nil)
 
 	resp, err := c.GetSlack()
 	if err != nil {
